@@ -11,7 +11,7 @@ const TOAST_LAYER: int = 20
 
 ## Distance from the top of the screen (clears the HUD bar, which wraps
 ## onto two rows in portrait).
-const TOP_OFFSET: float = 170.0
+const TOP_OFFSET: float = 185.0
 
 ## Seconds a message stays fully visible, and fade in/out time.
 const HOLD_SECONDS: float = 2.2

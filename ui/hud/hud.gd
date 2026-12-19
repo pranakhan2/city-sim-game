@@ -6,7 +6,8 @@
 ## GameState only to draw its initial values.
 ##
 ## Usage: instance [code]ui/hud/hud.tscn[/code] in any scene. Other screens
-## may add their own buttons via [method add_action_button].
+## may add their own buttons via [method add_action_button] and small
+## status widgets (e.g. family happiness) via [method add_status_control].
 class_name Hud
 extends CanvasLayer
 
@@ -40,6 +41,7 @@ var _amount_labels: Dictionary = {}
 var _level_label: Label
 var _xp_bar: ProgressBar
 var _right_buttons: HBoxContainer
+var _resource_row: HBoxContainer
 
 
 func _ready() -> void:
@@ -61,6 +63,12 @@ func add_action_button(text: String, on_pressed: Callable) -> Button:
 	_right_buttons.add_child(button)
 	_right_buttons.move_child(button, 0)
 	return button
+
+
+## Adds a compact status widget (e.g. the family happiness chip) to the end
+## of the resource bar, so it stays on the first row even in portrait.
+func add_status_control(control: Control) -> void:
+	_resource_row.add_child(control)
 
 
 ## Formats a number with thousands separators, e.g. 12500 -> "12,500".
@@ -108,10 +116,10 @@ func _build() -> void:
 
 func _build_resource_panel() -> PanelContainer:
 	var panel: PanelContainer = _compact_panel()
-	var row: HBoxContainer = HBoxContainer.new()
-	panel.add_child(row)
+	_resource_row = HBoxContainer.new()
+	panel.add_child(_resource_row)
 	for definition: Dictionary in GameData.get_resource_definitions():
-		row.add_child(_build_resource_chip(definition))
+		_resource_row.add_child(_build_resource_chip(definition))
 	return panel
 
 

@@ -4,13 +4,15 @@
 ## - [CityMap]  ("Map")       grid + rules, mirrors GameState.buildings
 ## - [CityView] ("World")     draws ground, buildings, roads, warnings
 ## - [BuildController]         build / bulldoze tools and the ghost preview
+## - [FamilyController] ("Family") the family's characters, needs and cards
 ## - [BuildMenu], [BuildingInfoCard], [Toast]   UI layers
 ##
 ## This script itself only routes: HUD buttons, world taps (to build mode
-## first, otherwise the building info card), the info card's Play button
-## (SceneRouter.start_minigame) and level-up announcements.
-## The family system (Milestone 3) should add its own node here and use
-## [method CityMap.find_in_tree] rather than reaching into these nodes.
+## first, then the family - members and "Send to" - otherwise the building
+## info card), the info card's Play button (SceneRouter.start_minigame) and
+## level-up announcements. The family only uses public APIs (CityMap,
+## CameraRig, Hud, Toast); this script keeps its cards and the building
+## info card from showing at the same time.
 extends Node3D
 
 ## Direction of the sun (pitch, yaw, roll in degrees): low enough for soft
@@ -38,6 +40,7 @@ const PLAY_TEXT: String = "Play %s"
 const NOTE_COMING_SOON: String = "A mini-game will open here soon."
 const NOTE_FULL_GAME: String = "This mini-game comes with the full game."
 const NOTE_NEEDS_ROAD: String = "Connect it to a road to play here."
+const VISITORS_PREFIX: String = "Inside now: "
 
 ## Level-up announcement ("Level 3! New: Market Hall, Community Hall").
 const LEVEL_UP_TEXT: String = "Level %d!"
@@ -53,6 +56,7 @@ var _build: BuildController
 var _build_menu: BuildMenu
 var _info_card: BuildingInfoCard
 var _toast: Toast
+var _family: FamilyController
 var _build_button: Button
 
 ## Building whose info card is open ({} if none).
@@ -100,6 +104,13 @@ func _create_nodes() -> void:
 	_info_card.play_pressed.connect(_on_play_pressed)
 	_info_card.closed.connect(func() -> void: _info_building = {})
 
+	_family = FamilyController.new()
+	_family.name = "Family"
+	add_child(_family)
+	_family.setup(_city_map, _camera_rig, _hud, _toast)
+	_family.card_opened.connect(_info_card.close)
+	_family.visitors_changed.connect(_on_visitors_changed)
+
 	# Added last so it sees pointer input before the CameraRig (unhandled
 	# input runs from the last node backwards) and can claim ghost drags.
 	_build = BuildController.new()
@@ -123,6 +134,9 @@ func _configure_camera() -> void:
 func _on_world_tapped(screen_position: Vector2) -> void:
 	if _build.handle_tap(screen_position):
 		return
+	if _family.handle_tap(screen_position):
+		return
+	_family.close_cards()
 	var point: Vector3 = _camera_rig.screen_to_ground(screen_position)
 	if point == Vector3.INF:
 		return
@@ -153,9 +167,13 @@ func _show_info_card(building: Dictionary) -> void:
 				note = NOTE_FULL_GAME
 			elif not connected:
 				note = NOTE_NEEDS_ROAD
+	var details: String = _describe_serves(definition.get("serves", {}))
+	var visitors: PackedStringArray = _family.get_visitor_names(building)
+	if not visitors.is_empty():
+		details += "\n" + VISITORS_PREFIX + ", ".join(visitors)
 	_info_card.show_info(
 		String(definition.get("name", building["id"])),
-		_describe_serves(definition.get("serves", {})),
+		details,
 		"" if connected else WARNING_NO_ROAD,
 		note, play_text, play_enabled)
 
@@ -168,6 +186,12 @@ static func _describe_serves(serves: Dictionary) -> String:
 	for need: Variant in serves:
 		parts.append(SERVE_ENTRY % [String(need).capitalize(), int(serves[need])])
 	return SERVES_PREFIX + ", ".join(parts)
+
+
+## Keeps an open info card's "Inside now" line current.
+func _on_visitors_changed() -> void:
+	if not _info_building.is_empty() and _info_card.visible:
+		_show_info_card(_info_building)
 
 
 func _on_play_pressed() -> void:
@@ -190,6 +214,7 @@ func _on_build_pressed() -> void:
 
 func _on_build_mode_changed(active: bool) -> void:
 	_build_button.text = BUILD_DONE_TEXT if active else BUILD_TEXT
+	_family.set_build_mode(active)
 	if active:
 		_info_card.close()
 

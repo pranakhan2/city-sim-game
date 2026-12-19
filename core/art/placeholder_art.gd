@@ -139,6 +139,26 @@ const PERSON_HEAD_RADIUS: float = 0.16
 ## Skin tone of placeholder heads.
 const HEAD_COLOUR: Color = Color(0.96, 0.82, 0.68)
 
+## Person details: hair cap (a squashed sphere slightly bigger than the
+## head, shifted back), eyes on the front (+z) so the facing reads, and
+## two short legs under the body.
+const PERSON_HAIR_SCALE: Vector3 = Vector3(1.08, 0.75, 1.08)
+const PERSON_HAIR_LIFT: float = 0.06
+const PERSON_HAIR_BACK_SHIFT: float = 0.03
+const PERSON_EYE_RADIUS: float = 0.028
+const PERSON_EYE_SPACING: float = 0.065
+const PERSON_EYE_LIFT: float = 0.02
+const PERSON_EYE_COLOUR: Color = Color(0.12, 0.1, 0.1)
+const PERSON_LEG_SIZE: Vector3 = Vector3(0.09, 0.22, 0.09)
+const PERSON_LEG_SPACING: float = 0.08
+const PERSON_LEG_COLOUR: Color = Color(0.25, 0.27, 0.35)
+## Body sits on the legs, overlapping them a little.
+const PERSON_BODY_LIFT: float = 0.12
+
+## Height of the top of a person's head above their feet (for placing
+## bubbles and tap targets above characters).
+const PERSON_TOTAL_HEIGHT: float = PERSON_BODY_LIFT + PERSON_HEIGHT + PERSON_HEAD_RADIUS * 2.0
+
 ## Thickness of a ground tile.
 const GROUND_TILE_THICKNESS: float = 0.1
 
@@ -267,25 +287,48 @@ static func apply_ghost_look(node: Node, colour: Color) -> void:
 		apply_ghost_look(child, colour)
 
 
-## A simple person: capsule body plus sphere head. Origin at the feet.
-## [param body_colour] distinguishes family members.
-static func create_person(body_colour: Color) -> Node3D:
+## A simple person: capsule body on two short legs, sphere head with eyes
+## on the front (+z, so turning the node shows where they face) and, if
+## [param hair_colour] is given (alpha > 0), a hair cap. Origin at the feet.
+## [param body_colour] distinguishes family members. Child names: "Body",
+## "Head", "Hair" (optional), "LeftEye"/"RightEye", "LeftLeg"/"RightLeg".
+static func create_person(body_colour: Color, hair_colour: Color = Color(0, 0, 0, 0)) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Person"
+	for side: float in [-1.0, 1.0]:
+		var leg: MeshInstance3D = create_box(PERSON_LEG_SIZE, PERSON_LEG_COLOUR)
+		leg.name = "LeftLeg" if side < 0.0 else "RightLeg"
+		leg.position = Vector3(side * PERSON_LEG_SPACING, PERSON_LEG_SIZE.y / 2.0, 0.0)
+		root.add_child(leg)
 	var body_mesh: CapsuleMesh = CapsuleMesh.new()
 	body_mesh.radius = PERSON_RADIUS
 	body_mesh.height = PERSON_HEIGHT
 	var body: MeshInstance3D = _mesh_instance(body_mesh, body_colour)
 	body.name = "Body"
-	body.position.y = PERSON_HEIGHT / 2.0
+	body.position.y = PERSON_BODY_LIFT + PERSON_HEIGHT / 2.0
 	root.add_child(body)
 	var head_mesh: SphereMesh = SphereMesh.new()
 	head_mesh.radius = PERSON_HEAD_RADIUS
 	head_mesh.height = PERSON_HEAD_RADIUS * 2.0
 	var head: MeshInstance3D = _mesh_instance(head_mesh, HEAD_COLOUR)
 	head.name = "Head"
-	head.position.y = PERSON_HEIGHT + PERSON_HEAD_RADIUS * 0.8
+	head.position.y = PERSON_BODY_LIFT + PERSON_HEIGHT + PERSON_HEAD_RADIUS * 0.8
 	root.add_child(head)
+	if hair_colour.a > 0.0:
+		var hair: MeshInstance3D = _mesh_instance(head_mesh, hair_colour)
+		hair.name = "Hair"
+		hair.scale = PERSON_HAIR_SCALE
+		hair.position = head.position + Vector3(0.0, PERSON_HAIR_LIFT, -PERSON_HAIR_BACK_SHIFT)
+		root.add_child(hair)
+	var eye_mesh: SphereMesh = SphereMesh.new()
+	eye_mesh.radius = PERSON_EYE_RADIUS
+	eye_mesh.height = PERSON_EYE_RADIUS * 2.0
+	for side: float in [-1.0, 1.0]:
+		var eye: MeshInstance3D = _mesh_instance(eye_mesh, PERSON_EYE_COLOUR)
+		eye.name = "LeftEye" if side < 0.0 else "RightEye"
+		eye.position = head.position + Vector3(side * PERSON_EYE_SPACING, PERSON_EYE_LIFT, PERSON_HEAD_RADIUS * 0.92)
+		eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(eye)
 	return root
 
 

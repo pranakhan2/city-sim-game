@@ -1,0 +1,39 @@
+{
+	"_comment": "The starting family that moves into a brand-new city. surname: shown in the family panel. members: id (unique, saved), name, colour (body), hair_colour, scale (1.0 = adult height; children are smaller), trait (id in 'traits'), start_needs (need id -> 0-100 starting value; missing needs start at default_start_need). traits: a little personality each. decay_multipliers scale how fast a need drops for that member (1.0 = normal, 1.3 = 30% faster).",
+	"surname": "Pebblebrook",
+	"default_start_need": 75,
+	"members": [
+		{
+			"id": "ada",
+			"name": "Ada",
+			"colour": "#d9534f",
+			"hair_colour": "#5a3522",
+			"scale": 1.0,
+			"trait": "foodie",
+			"start_needs": { "hunger": 62, "energy": 85, "fun": 78, "social": 80, "comfort": 88 }
+		},
+		{
+			"id": "rowan",
+			"name": "Rowan",
+			"colour": "#3f7cc4",
+			"hair_colour": "#2b2b2b",
+			"scale": 1.05,
+			"trait": "homebody",
+			"start_needs": { "hunger": 80, "energy": 70, "fun": 66, "social": 84, "comfort": 72 }
+		},
+		{
+			"id": "pip",
+			"name": "Pip",
+			"colour": "#f0ad4e",
+			"hair_colour": "#c8732a",
+			"scale": 0.75,
+			"trait": "chatterbox",
+			"start_needs": { "hunger": 76, "energy": 90, "fun": 64, "social": 61, "comfort": 85 }
+		}
+	],
+	"traits": {
+		"foodie": { "name": "Foodie", "description": "Always thinking about the next bite.", "decay_multipliers": { "hunger": 1.3 } },
+		"homebody": { "name": "Homebody", "description": "Loves a cosy chair, tires out quickly.", "decay_multipliers": { "comfort": 1.3, "energy": 1.15, "social": 0.8 } },
+		"chatterbox": { "name": "Chatterbox", "description": "Has to tell everyone everything.", "decay_multipliers": { "social": 1.35, "energy": 0.8 } }
+	}
+}

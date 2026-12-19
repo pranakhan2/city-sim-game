@@ -6,7 +6,7 @@ core/            Autoload singletons and shared code (owned by foundation)
   art/           PlaceholderArt factory (procedural meshes/colours)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
 city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController
-family/          Family members, needs, movement, AI
+family/          FamilyController, MemberActor (walking + autonomy), FamilyMember, NeedsLogic
 home/            Home interior decorating (later milestone)
 minigames/
   common/        MinigameBase, MinigameResult, results panel, pause menu
@@ -16,6 +16,7 @@ ui/              HUD, menus, theme, reusable widgets
   theme/         ThemeBuilder (source) + main_theme.tres (generated)
   build/         BuildMenu (catalogue, placement and bulldoze bars)
   building_info/ BuildingInfoCard (tap a building)
+  family/        MemberCard, FamilyPanel, HappinessChip
   toast/         Toast (brief messages)
   widgets/       CostRow, LockIcon
 data/            JSON game data (buildings, rewards, levels, resources, minigames)
@@ -53,7 +54,7 @@ is private.
 | `full_game_unlock_changed(unlocked: bool)` | GameState | |
 | `building_placed(building_id: String, cell: Vector2i)` | GameState.add_building | `cell` = origin cell. |
 | `building_removed(cell: Vector2i)` | GameState.remove_building_at | |
-| `need_changed(member_id: String, need: String, value: float)` | family system | 0..100. |
+| `need_changed(member_id: String, need: String, value: float)` | FamilyController | 0..100; emitted when a need moves by a whole point (not every frame). |
 | `minigame_requested(minigame_id: String)` | anyone (e.g. a building tap) | SceneRouter opens it. |
 | `minigame_finished(minigame_id: String, result: MinigameResult)` | MinigameBase.finish | Economy grants `result.rewards`. |
 | `state_changed` | GameState mutators | SaveManager debounces into an autosave. |
@@ -117,7 +118,7 @@ presses never move the camera.
 - `create_road_piece(connections: int) -> Node3D` - one road cell; `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
 - `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working
 - `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
-- `create_person(body_colour) -> Node3D` - origin at feet
+- `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head
 - `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
 - `get_material(colour)`, `colour_from_definition(def) -> Color`, `footprint_world_size(def) -> Vector2`
 
@@ -167,9 +168,71 @@ never handled twice (the emulated mouse copy is ignored).
 ### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
 Resource chips, level + xp bar, Menu button; updates itself from EventBus.
 - `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the top-right group
+- `add_status_control(control)` - append a compact widget to the resource bar (used by the family happiness chip)
 - `format_amount(amount) -> String` (static, thousands separators)
 
-### UI theme
+#### Family (`family/`, Milestone 3)
+`FamilyController` (node "Family" in the city scene, created by `city.gd`)
+owns the members, their characters and the family UI. Nothing of it exists
+outside the city scene, which is why needs only decay while the city is
+open (not in mini-games, menus, or while the game is closed).
+
+- `setup(city_map, camera_rig, hud, toast)` - called once by city.gd
+- `handle_tap(screen_position) -> bool` - city.gd calls it after build mode; consumes taps on members (opens the card) and the building tap of "Send to"
+- `open_member_card(member_id)`, `close_cards()`, `set_build_mode(active)` (closes cards, stops following, disables the chip)
+- `get_visitor_names(building) -> PackedStringArray` - who is inside (shown on the building info card)
+- `get_members() -> Array[FamilyMember]`, `get_member(id)`, `get_actor(id) -> MemberActor`, `get_happiness() -> float`
+- `care(member_id, action_id) -> bool` - spends the care action's cost via Economy, restores needs, no xp
+- `send_member_to(member_id, building) -> String` - "" or a player-facing refusal
+- signals `card_opened` (city closes its info card), `visitors_changed` (city refreshes an open info card)
+
+`MemberActor` (one per member) is the visible character and its autonomy:
+think (lowest need below `seek_threshold` that a reachable working building
+serves; biggest restore first, shorter walk on ties) -> walk the road path
+(`find_path` between entrance cells, door to door) -> visit (figure hides,
+"Ada: Food" bubble over the door, needs restored at the building's `serves`
+rate) -> think again / stroll / walk home. Nothing serves a need: a
+"Food?" thought bubble and the card says "nothing in town offers it yet"
+(or "can't get there by road" when the only places are unreachable).
+`map_changed`: walks are re-routed from the nearest road, a removed or moved
+target makes them re-think, a removed building ends the visit, and a member
+stranded off the roads hops home. A house without a road keeps everyone home.
+Public: `member`, `get_activity_text()`, `get_pick_position()`,
+`get_pick_height()`, `get_visited_building()`, `send_to(building) -> String`,
+`reset_to_home()`; signals `need_satisfied(actor, need)`, `visit_changed(actor)`.
+
+`NeedsLogic` (node-free, smoke-tested in `tests/test_family_needs.gd`) holds
+every rule: `decay`, `restore` (clamped 0..100), `needs_to_seek`,
+`lowest_need`, `visit_restore`, `is_visit_over`, `member_score` /
+`member_mood` / `mood_for_score`, `family_happiness` (average of member
+averages), `tick_happy_xp`, `is_satisfy_bonus_due`, `cap_to_daily_allowance`,
+care actions, need names / colours / bubble words.
+`FamilyMember` (node-free) is one member's data with `from_dict` / `to_dict`
+and `create_starting_family`.
+
+Progression (all values in `data/needs.json` "progression"): `happy_xp` per
+`happy_interval_seconds` of open-city time while happiness >= `happy_threshold`;
+`satisfy_bonus_xp` when a member lifts a need from below the seek threshold to
+`satisfied_value` at a building, at most once per member and need per
+`satisfy_bonus_cooldown_seconds` (real time, saved); all family xp is capped
+by `daily_xp_cap` per calendar day. Care actions never give xp. No failure
+states: low needs only mean sad moods and no bonus.
+
+Saving: members go to `GameState.family` (shape below) every 15 s, after
+care, on every visit start/end and when the city scene closes - so a
+mini-game round trip keeps needs exactly. **Positions are not saved**: every
+time the city scene opens (new session, after a mini-game, after a load)
+the family starts at home. An empty `GameState.family` (new game) gets the
+starting family from `data/family.json`.
+
+Family UI (`ui/family/`, display only, driven by FamilyController):
+`MemberCard` (name, trait, mood, activity, five need bars, Care / Follow /
+Send to; slim "tap a building" prompt mode), `FamilyPanel` (all members with
+mood and lowest need; a row opens that member's card), `HappinessChip` (heart
++ % on the HUD resource bar; opens the panel). Follow keeps the camera on the
+member until the player drags the map or presses Stop following.
+
+## UI theme
 `ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
 Theme > Custom), generated from `ui/theme/theme_builder.gd`
 (`godot --headless --path . -s tools/build_theme.gd`). Type variations:
@@ -222,8 +285,15 @@ documented `_example_entry`.
 | `minigames.json` | Mini-game registry (empty until Milestone 4). |
 | `buildings.json` | Building catalogue: id, name, category (catalogue tab), cost, build_xp, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, optional buildable / removable, style, colour, height. |
 | `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
+| `needs.json` | Needs (id, name, icon_text for bubbles, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
+| `family.json` | Starting family: surname, default_start_need, members (id, name, colour, hair_colour, scale, trait, start_needs) and traits (name, description, decay_multipliers). |
 
 ## City ↔ family contract
+`city.gd` creates `FamilyController`, routes world taps to it after build
+mode (`handle_tap`), closes the family cards when a building card opens
+(and vice versa via `card_opened`), appends "Inside now: ..." from
+`get_visitor_names` to the building info card, and calls `set_build_mode`.
+
 `family/` only uses the `CityMap` API above (notably `get_family_home`,
 `get_buildings_serving`, `get_building_entrance_cell`, `find_path`,
 `cell_to_world`, `get_building_door_world`, signal `map_changed`). It adds its
@@ -232,7 +302,11 @@ own node to the city scene rather than reaching into city nodes.
 ## Save format
 One JSON object: `{"version": 1, "saved_at": <unix time>, "state": {...}}`
 where `state` is `GameState.to_save_dict()` (resources, city_xp, buildings
-with `cell` as `[x, y]`, family, full_game_unlocked, systems). Systems
+with `cell` as `[x, y]`, family, full_game_unlocked, systems).
+Family entries: `{"id", "name", "colour": "#rrggbb", "hair_colour", "scale",
+"trait", "needs": {need: float}, "bonus_times": {need: unix seconds}}`
+(trait details are looked up from `family.json` on load). System section
+`"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap). Systems
 contribute through `GameState`; they never write files themselves. Missing
 fields load as new-game defaults; a corrupt file is moved to
 `save.corrupt.json` and a fresh game starts.

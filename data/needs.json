@@ -1,0 +1,45 @@
+{
+	"_comment": "Family needs and life-sim tuning. All need values are on a 0-100 scale. needs: one entry per need, in display order. decay_per_minute: points lost per minute while the city scene is open (nothing decays while the game is closed or during a mini-game). icon_text: short word shown in thought bubbles. want_text: completes 'Heading to the Café for ...' / 'Wants ...' on the member card. colour: bar / bubble colour. seek_threshold: below this a member goes looking for a building that serves the need. satisfied_value: a visit ends early once the need it was for reaches this. visit: a building's 'serves' amount (buildings.json) is what one standard visit of standard_seconds restores; restoring happens gradually at that rate for every need the building serves; a visit lasts at least min_seconds, at most max_seconds, and ends once the need the member came for reaches satisfied_value. moods: label by a member's average need, highest 'min' first. care_actions: quick boosts bought with resources from the member card. progression: city xp from family happiness. happy_xp is granted every happy_interval_seconds while family happiness is at least happy_threshold; satisfy_bonus_xp when a member lifts a need from below seek_threshold to satisfied_value at a building (at most once per member and need every satisfy_bonus_cooldown_seconds of real time). daily_xp_cap limits all family xp per calendar day so leaving the game open can't farm levels. Care actions never grant xp.",
+	"needs": [
+		{ "id": "hunger", "want_text": "something to eat", "name": "Hunger", "icon_text": "Food", "colour": "#e0803a", "decay_per_minute": 3.0 },
+		{ "id": "energy", "want_text": "a rest", "name": "Energy", "icon_text": "Rest", "colour": "#5b8fd9", "decay_per_minute": 2.0 },
+		{ "id": "fun", "want_text": "some fun", "name": "Fun", "icon_text": "Fun", "colour": "#c95fb8", "decay_per_minute": 2.6 },
+		{ "id": "social", "want_text": "some company", "name": "Social", "icon_text": "Friends", "colour": "#e6b422", "decay_per_minute": 2.2 },
+		{ "id": "comfort", "want_text": "somewhere comfy", "name": "Comfort", "icon_text": "Comfy", "colour": "#4fae8c", "decay_per_minute": 1.6 }
+	],
+	"seek_threshold": 60,
+	"satisfied_value": 90,
+	"visit": { "standard_seconds": 8.0, "min_seconds": 4.0, "max_seconds": 18.0 },
+	"moods": [
+		{ "min": 80, "name": "Joyful" },
+		{ "min": 60, "name": "Content" },
+		{ "min": 40, "name": "Glum" },
+		{ "min": 0, "name": "Miserable" }
+	],
+	"care_actions": [
+		{ "id": "snack", "name": "Snack", "cost": { "supplies": 2 }, "restores": { "hunger": 25 } },
+		{ "id": "treat", "name": "Treat", "cost": { "supplies": 2 }, "restores": { "fun": 20 } },
+		{ "id": "cuppa", "name": "Cuppa", "cost": { "supplies": 3 }, "restores": { "energy": 15, "comfort": 10 } }
+	],
+	"progression": {
+		"happy_threshold": 70,
+		"happy_interval_seconds": 60.0,
+		"happy_xp": 2,
+		"satisfy_bonus_xp": 3,
+		"satisfy_bonus_cooldown_seconds": 300.0,
+		"daily_xp_cap": 80
+	},
+	"behaviour": {
+		"walk_speed": 1.8,
+		"turn_speed": 10.0,
+		"think_seconds": 1.5,
+		"first_think_delay_seconds": 1.0,
+		"first_think_stagger_seconds": 1.2,
+		"idle_at_home_seconds": [4.0, 9.0],
+		"stroll_pause_seconds": [2.0, 4.0],
+		"stroll_chance": 0.5,
+		"stroll_max_steps": 8,
+		"bubble_seconds": 4.0,
+		"unserved_retry_seconds": 12.0
+	}
+}

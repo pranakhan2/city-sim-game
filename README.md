@@ -21,6 +21,12 @@ Milestone 2 (City builder): grid city with roads, 20 buildings over levels
 1-8, build catalogue with placement ghost, road painting, bulldoze/move,
 building info cards that launch hosted mini-games. Debug builds show a
 **+Reward** button in the city HUD.
+Milestone 3 (Family): the Pebblebrooks (Ada, Rowan and Pip) live in the
+city. Their five needs fall slowly while the city is open; they walk the
+roads to buildings that help, show a thought bubble ("Food?") when nothing
+in town does, and earn city xp while the family is happy. Tap a member for
+their card (needs, Care with supplies, Follow, Send to...); the heart on the
+HUD shows family happiness and opens the family list.
 
 ## Running
 ```sh
@@ -36,6 +42,8 @@ Tap a building for its info card. **Build** opens the catalogue: pick a
 building, tap where it goes, then tap it again (or press Place). Drag from
 the road ghost to draw a line of road. `R` rotates, `Enter` places, `Esc`
 backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
+Tap a family member for their card; **Send to...** then tap a building to
+send them there; **Follow** keeps the camera on them (drag the map to stop).
 
 ## Testing
 ```sh
@@ -60,12 +68,12 @@ core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManage
   art/             PlaceholderArt - procedural placeholder meshes (swap for real art later)
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch
 city/              City scene: grid rules, CityMap API, view, build tools
-family/            Family members and needs (Milestone 3)
+family/            Family: needs rules, members, walking characters, controller
 home/              Home interior (Milestone 5)
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
 ui/                Theme, HUD, main menu, build menu, info card, toast, widgets
-data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames
+data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family
 tests/             Smoke tests + tiny test framework
 tools/             run_tests.sh, screenshot.sh, build_theme.gd
 docs/              Design and architecture
