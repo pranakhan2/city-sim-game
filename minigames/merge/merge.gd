@@ -172,12 +172,14 @@ func _on_crate_pressed() -> void:
 	var cell: Vector2i = _board.spawn_supply()
 	if cell == MergeBoard.NO_CELL:
 		_crate.play_refused()
+		AudioManager.play("invalid_move")
 		if _full_banner_cooldown <= 0.0:
 			_board_view.show_banner("Bench full - merge to make room!")
 			_full_banner_cooldown = FULL_BANNER_COOLDOWN
 	else:
 		_board_view.add_spawned(cell, _board.get_tier(cell), _crate.get_global_centre())
 		_crate.play_dispense()
+		AudioManager.play("item_spawn")
 	_check_stuck()
 
 
@@ -234,10 +236,12 @@ func _on_order_pressed(slot: int) -> void:
 func _do_merge(from: Vector2i, to: Vector2i) -> void:
 	var new_tier: int = _board.merge(from, to)
 	var points: int = _round.score_merge(new_tier)
+	AudioManager.play_combo("merge", new_tier - 1)
 	_board_view.apply_merge(from, to, new_tier, points)
 	if new_tier >= MergeTuning.MAX_TIER:
 		_board.remove(to)
 		_board_view.apply_ship(to, _round.score_masterpiece())
+		AudioManager.play("board_cleared")
 	_update_score()
 	_check_stuck()
 
@@ -247,11 +251,13 @@ func _try_deliver(cell: Vector2i, slot: int) -> void:
 	var points: int = _round.deliver(slot, tier)
 	if points <= 0:
 		_board_view.snap_back(cell)
+		AudioManager.play("invalid_move")
 		return
 	_board.remove(cell)
 	var card: MergeOrderCard = _order_cards[slot]
 	_board_view.apply_delivery(cell, card.get_global_centre(), points)
 	card.play_delivered()
+	AudioManager.play("order_delivered")
 	card.show_order(_round.get_order(slot))
 	_update_score()
 	_check_stuck()
@@ -282,6 +288,7 @@ func _tick_orders(delta: float) -> void:
 	var changes: MergeRound.TickResult = _round.tick(delta)
 	for slot: int in changes.expired:
 		_order_cards[slot].play_expired()
+		AudioManager.play("order_expired")
 	for slot: int in changes.arrived:
 		_order_cards[slot].play_arrived()
 	if not changes.expired.is_empty() or not changes.arrived.is_empty():
@@ -352,6 +359,7 @@ func _update_time_label() -> void:
 	var seconds: int = ceili(_round.time_left)
 	_time_label.text = "%d:%02d" % [seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE]
 	var low: bool = _round.time_left <= LOW_TIME_SECONDS
+	AudioManager.play_countdown_tick(_round.time_left, LOW_TIME_SECONDS)
 	_time_label.add_theme_color_override("font_color", LOW_TIME_COLOUR if low else NUMBER_COLOUR)
 	_time_label.pivot_offset = _time_label.size / 2.0
 	# Pulse once per second while time is short.

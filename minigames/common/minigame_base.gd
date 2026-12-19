@@ -41,6 +41,10 @@ var is_round_active: bool = false
 ## The most recent round's result (null before the first round ends).
 var last_result: MinigameResult = null
 
+## Set once the scene has asked to go back, so a double tap on Continue or
+## Quit cannot start a new round (or leave twice) while the fade runs.
+var _is_leaving: bool = false
+
 var _pause_menu: MinigamePauseMenu
 var _results_panel: MinigameResultsPanel
 
@@ -79,6 +83,7 @@ func start_round() -> void:
 	is_round_active = true
 	_start_game()
 	round_started.emit()
+	AudioManager.play("round_start")
 
 
 ## Ends the round with [param score]: rates it, works out rewards, announces
@@ -126,6 +131,8 @@ func _setup_base() -> void:
 
 
 func _on_continue_pressed() -> void:
+	if _is_leaving:
+		return
 	if SceneRouter.is_routed_minigame_active():
 		_leave()
 	else:
@@ -133,7 +140,10 @@ func _on_continue_pressed() -> void:
 
 
 func _leave() -> void:
+	if _is_leaving:
+		return
 	if SceneRouter.is_routed_minigame_active():
+		_is_leaving = true
 		SceneRouter.return_from_minigame()
 	else:
 		# Stand-alone run with nowhere to return to: start over.

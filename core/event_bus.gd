@@ -45,6 +45,14 @@ signal building_removed(cell: Vector2i)
 ## One need of one family member changed (value is 0..100).
 signal need_changed(member_id: String, need: String, value: float)
 
+## The player opened a family member's card ([param member_id]) or the
+## family panel ([param member_id] is "") to look at the family's needs.
+## The onboarding guide listens for its "check on the family" step.
+signal family_viewed(member_id: String)
+
+## The home interior finished opening (emitted by the home scene).
+signal home_entered
+
 
 # --- Mini-games --------------------------------------------------------------
 

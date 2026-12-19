@@ -142,6 +142,7 @@ func get_covered_height() -> float:
 
 ## Shows the catalogue on the last used tab (the first tab the first time).
 func show_catalogue() -> void:
+	if not _catalogue.visible: AudioManager.play("panel_open")
 	hide_all()
 	var categories: Array[Dictionary] = HomeStore.get_categories()
 	if _current_category.is_empty() and not categories.is_empty():
@@ -287,7 +288,11 @@ func _lock_row(level: int) -> HBoxContainer:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(LockIcon.new())
-	row.add_child(_card_label(LEVEL_TEXT % level, CARD_NAME_FONT_SIZE, LOCK_TEXT_COLOUR))
+	var label: Label = _card_label(LEVEL_TEXT % level, CARD_NAME_FONT_SIZE, LOCK_TEXT_COLOUR)
+	# A wrapping label inside an HBox has no minimum width and would be
+	# squeezed to one letter per line; "Level 4" is short, so never wrap it.
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(label)
 	return row
 
 

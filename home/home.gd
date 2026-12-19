@@ -52,6 +52,9 @@ const DECORATE_BUTTON_MARGIN: int = 16
 const DECORATE_BUTTON_SIZE: Vector2 = Vector2(220, 80)
 const DECORATE_BUTTON_LAYER: int = 10
 
+## Gap between the onboarding hint and toasts below it.
+const TOAST_GAP: float = 8.0
+
 ## Member card texts.
 const CARD_TITLE: String = "%s %s"
 const CARD_TRAIT: String = "%s: %s"
@@ -75,6 +78,7 @@ var _menu: FurnitureMenu
 var _comfort_panel: ComfortPanel
 var _card: MemberCard
 var _toast: Toast
+var _hint: OnboardingHint
 var _decorate_button: Button
 
 ## Every family member (care writes them all back), and who is at home.
@@ -115,6 +119,16 @@ func _ready() -> void:
 	_refresh_comfort()
 	if _present_ids.is_empty() and not _members.is_empty():
 		_toast.show_message(NOBODY_HOME)
+	_create_onboarding_hint()
+	# Last, so the guide's "visit our home" step finishes with the room ready.
+	EventBus.home_entered.emit()
+
+
+## The first-time guide's bubble, kept below the comfort summary.
+func _create_onboarding_hint() -> void:
+	_hint = OnboardingHint.new()
+	add_child(_hint)
+	_hint.setup(_hud, func() -> float: return _comfort_panel.get_covered_rect().end.y)
 
 
 func _load_layout() -> void:
@@ -344,6 +358,7 @@ func _care(action_id: String) -> void:
 		_toast.show_message(CARE_TOO_DEAR)
 		return
 	_logic.restore(member.needs, action.get("restores", {}))
+	AudioManager.play("need_restored")
 	var saved: Array[Dictionary] = []
 	for each: FamilyMember in _members:
 		saved.append(each.to_dict())
@@ -364,7 +379,9 @@ func _get_member(member_id: String) -> FamilyMember:
 func _process(_delta: float) -> void:
 	_comfort_panel.set_top(_hud.get_bottom_edge())
 	_frame_room_beside_panels()
+	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
 	var inset: float = maxf(_menu.get_covered_height(), _card.get_covered_height())
+	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	# The floating Decorate button gives way to any bottom panel.
 	_decorate_button.visible = inset <= 0.0 and not _decorator.is_active()
 	var subject: String = ""
@@ -394,4 +411,4 @@ func _frame_room_beside_panels() -> void:
 		_camera_rig.top_inset = _hud.get_bottom_edge()
 	else:
 		_camera_rig.left_inset = 0.0
-		_camera_rig.top_inset = summary.end.y
+		_camera_rig.top_inset = maxf(summary.end.y, _hint.get_top_inset())

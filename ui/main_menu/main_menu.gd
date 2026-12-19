@@ -128,6 +128,9 @@ func _on_new_game_pressed() -> void:
 
 
 func _start_new_game() -> void:
+	# A second tap while the fade runs must not reset the fresh game again.
+	if SceneRouter.is_transitioning():
+		return
 	SaveManager.start_new_game()
 	SceneRouter.go_to_city()
 

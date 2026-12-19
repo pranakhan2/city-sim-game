@@ -34,6 +34,13 @@ const XP_BAR_SIZE: Vector2 = Vector2(160, 18)
 const PULSE_SCALE: float = 1.25
 const PULSE_SECONDS: float = 0.25
 
+## Level chip texts. At the free version's level cap the chip says so,
+## instead of showing a full xp bar that silently stops moving.
+const LEVEL_TEXT: String = "Level %d"
+const CAPPED_TEXT: String = "Full game: more levels"
+const CAPPED_TOOLTIP: String = "You've reached the highest free level. Your xp keeps counting, so unlocking the full game raises your level straight away."
+const CAPPED_FONT_SIZE: int = 15
+
 ## Thin padding used inside the compact HUD panels.
 const COMPACT_PANEL_PADDING: Vector2 = Vector2(18, 8)
 
@@ -41,6 +48,8 @@ const COMPACT_PANEL_PADDING: Vector2 = Vector2(18, 8)
 var _amount_labels: Dictionary = {}
 var _level_label: Label
 var _xp_bar: ProgressBar
+var _capped_label: Label
+var _level_panel: PanelContainer
 var _right_buttons: HBoxContainer
 var _resource_row: HBoxContainer
 var _root: MarginContainer
@@ -56,6 +65,7 @@ func _ready() -> void:
 	EventBus.city_level_changed.connect(_on_city_level_changed)
 	EventBus.city_xp_changed.connect(_on_city_xp_changed)
 	EventBus.game_loaded.connect(_refresh_all)
+	EventBus.full_game_unlock_changed.connect(_refresh_cap_hint.unbind(1))
 
 
 ## Adds a button to the HUD's top-right group (left of Menu) and returns it.
@@ -180,6 +190,13 @@ func _build_level_panel() -> PanelContainer:
 	_xp_bar.max_value = 1.0
 	_xp_bar.step = 0.0
 	column.add_child(_xp_bar)
+	_capped_label = Label.new()
+	_capped_label.text = CAPPED_TEXT
+	_capped_label.theme_type_variation = &"Caption"
+	_capped_label.add_theme_font_size_override("font_size", CAPPED_FONT_SIZE)
+	_capped_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_capped_label)
+	_level_panel = panel
 	return panel
 
 
@@ -210,8 +227,9 @@ func _apply_safe_area() -> void:
 func _refresh_all() -> void:
 	for resource_id: Variant in _amount_labels:
 		(_amount_labels[resource_id] as Label).text = format_amount(GameState.get_resource(String(resource_id)))
-	_level_label.text = "Level %d" % GameState.city_level
+	_level_label.text = LEVEL_TEXT % GameState.city_level
 	_xp_bar.value = GameState.get_level_progress()
+	_refresh_cap_hint()
 
 
 func _on_resources_changed(resources: Dictionary) -> void:
@@ -224,12 +242,19 @@ func _on_resources_changed(resources: Dictionary) -> void:
 
 
 func _on_city_level_changed(level: int) -> void:
-	_level_label.text = "Level %d" % level
+	_level_label.text = LEVEL_TEXT % level
 	_pulse(_level_label)
+	_refresh_cap_hint()
 
 
 func _on_city_xp_changed(_xp: int, level_progress: float) -> void:
 	_xp_bar.value = level_progress
+
+
+func _refresh_cap_hint() -> void:
+	var capped: bool = GameState.is_at_free_level_cap()
+	_capped_label.visible = capped
+	_level_panel.tooltip_text = CAPPED_TOOLTIP if capped else ""
 
 
 func _on_menu_pressed() -> void:

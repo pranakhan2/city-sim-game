@@ -77,6 +77,7 @@ func show_family(title: String, summary: String, members: Array[Dictionary]) -> 
 		_rows.add_child(_member_row(member))
 	var screen: Vector2 = _panel.get_viewport().get_visible_rect().size
 	_panel.custom_minimum_size.x = clampf(screen.x - SCREEN_MARGIN * 2.0, MIN_WIDTH, MAX_WIDTH)
+	if not visible: AudioManager.play("panel_open")
 	show()
 
 

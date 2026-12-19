@@ -154,6 +154,12 @@ func handle_tap(screen_position: Vector2) -> bool:
 	return true
 
 
+## The happiness heart on the HUD (opens the family panel), so a guide can
+## point at it. Treat as read-only.
+func get_happiness_chip() -> Control:
+	return _happiness_chip
+
+
 ## Opens the card for [param member_id].
 func open_member_card(member_id: String) -> void:
 	var member: FamilyMember = get_member(member_id)
@@ -166,10 +172,12 @@ func open_member_card(member_id: String) -> void:
 		CARD_TITLE % [member.display_name, String(_family_table.get("surname", ""))],
 		CARD_TRAIT % [member.trait_name, member.trait_description],
 		member.colour)
+	AudioManager.play("member_selected")
 	_card.set_following(_follow_member_id == member_id)
 	_card.set_actions_enabled(not _build_mode)
 	_refresh_card()
 	card_opened.emit()
+	EventBus.family_viewed.emit(member_id)
 
 
 ## Closes the member card, family panel and any pending "Send to".
@@ -277,6 +285,7 @@ func care(member_id: String, action_id: String) -> bool:
 		_toast.show_message(CARE_TOO_DEAR)
 		return false
 	_logic.restore(member.needs, action.get("restores", {}))
+	AudioManager.play("need_restored")
 	_toast.show_message(CARE_OK % [member.display_name, String(action.get("name", action_id))])
 	_save_members()
 	_refresh_ui()
@@ -358,6 +367,7 @@ func _announce_need_changes() -> void:
 # --- Progression -------------------------------------------------------------------
 
 func _on_need_satisfied(actor: MemberActor, need: String) -> void:
+	AudioManager.play("need_restored", 1.0, -6.0)
 	var member: FamilyMember = actor.member
 	var now: float = Time.get_unix_time_from_system()
 	var last: float = float(member.bonus_times.get(need, 0.0))
@@ -413,10 +423,11 @@ func _actor_at_screen(screen_position: Vector2) -> MemberActor:
 
 
 func _send_to_tapped_building(screen_position: Vector2) -> void:
-	var point: Vector3 = _camera_rig.screen_to_ground(screen_position)
-	var building: Dictionary = {}
-	if point != Vector3.INF:
-		building = _city_map.get_building_at(_city_map.world_to_cell(point))
+	# Pick by the building's box, like the city's own taps, so tapping a
+	# roof sends them to that building and not the cell behind it.
+	var camera: Camera3D = _camera_rig.get_camera()
+	var building: Dictionary = _city_map.pick_building(
+		camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
 	var member_id: String = _send_member_id
 	var refusal: String = send_member_to(member_id, building)
 	if not refusal.is_empty():
@@ -508,6 +519,7 @@ func _on_happiness_chip_pressed() -> void:
 	_cancel_send()
 	_show_panel()
 	card_opened.emit()
+	EventBus.family_viewed.emit("")
 
 
 func _on_panel_member_chosen(member_id: String) -> void:

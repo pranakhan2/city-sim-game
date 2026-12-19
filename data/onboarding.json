@@ -1,0 +1,74 @@
+{
+	"_comment": "First-time guide and the 'next goal' suggestions. steps: shown one at a time in order. id: unique key (saved). title: the goal in a few words. text: one or two sentences of help; {surname}, {names} and {first_name} are filled in from data/family.json. button: when set, the step has a button with this label and completes when it is pressed (the welcome); otherwise it completes on the EventBus event named in 'event': 'building_placed' (with 'building' = building id), 'minigame_finished' (with 'minigame' = mini-game id), 'family_viewed' (member card or family panel opened) or 'home_entered' (the home interior opened). skip_if_built: the step counts as done as soon as it starts if a building with that id already stands. highlight: optional UI target the hint points at ('build_button', 'family_chip'). speaker: family member id whose name and colour head the bubble. reward: granted through Economy when the step completes (resource ids + 'xp'). finish_text: shown after the last step. next_goals: texts of the always-on goal chip that follows the guide, tried in this order: a need nothing in town serves well, a building without a road, an affordable new building, the next level's unlock, saving up, the free level cap, decorating; '{...}' fields are filled in by ui/onboarding/next_goal.gd. next_goal_rules: tuning for those suggestions.",
+	"steps": [
+		{
+			"id": "welcome",
+			"speaker": "ada",
+			"title": "Welcome to town!",
+			"text": "We're the {surname} family: {names}. We've just moved in - will you help us turn this field into a cosy town?",
+			"button": "Let's go!",
+			"reward": {}
+		},
+		{
+			"id": "road",
+			"speaker": "rowan",
+			"title": "Lay a road",
+			"text": "Roads join everything up. Tap Build, choose Road, tap the map, then press Place. Drag along the ghost to draw a longer road.",
+			"event": "building_placed",
+			"building": "road",
+			"highlight": "build_button",
+			"reward": { "coins": 20, "xp": 5 }
+		},
+		{
+			"id": "cafe",
+			"speaker": "ada",
+			"title": "Build the Corner Café",
+			"text": "I'm starving! In Build > Shops, pick the Corner Café and place it touching a road.",
+			"event": "building_placed",
+			"building": "cafe",
+			"skip_if_built": true,
+			"highlight": "build_button",
+			"reward": { "materials": 6, "xp": 5 }
+		},
+		{
+			"id": "play",
+			"speaker": "pip",
+			"title": "Play Café Match",
+			"text": "Tap the café, then Play. Mini-games earn the coins, materials and supplies we build with!",
+			"event": "minigame_finished",
+			"minigame": "match3",
+			"reward": { "coins": 40, "xp": 5 }
+		},
+		{
+			"id": "needs",
+			"speaker": "rowan",
+			"title": "Check on the family",
+			"text": "Tap the heart at the top, or tap one of us, to see what we need. We walk to buildings that help.",
+			"event": "family_viewed",
+			"highlight": "family_chip",
+			"reward": { "supplies": 6, "xp": 5 }
+		},
+		{
+			"id": "home",
+			"speaker": "pip",
+			"title": "Visit our home",
+			"text": "Tap our house and choose Enter home. Furniture makes home nicer for all of us!",
+			"event": "home_entered",
+			"reward": { "coins": 60, "xp": 5 }
+		}
+	],
+	"finish_text": "You're all set! The goal at the top always suggests what to do next.",
+	"next_goal_rules": {
+		"_comment": "A need counts as served once some road-connected building restores at least well_served_amount of it per visit (the family house's small furniture boosts alone do not count).",
+		"well_served_amount": 20
+	},
+	"next_goals": {
+		"unserved_need": "{name} wants {want} - build something for {need}",
+		"no_road": "Connect the {building} to a road so it can open",
+		"build_affordable": "Build a {building} - you can afford it now",
+		"save_up": "Play mini-games to save up for a {building}",
+		"next_unlock": "Reach level {level} to unlock the {building}",
+		"free_cap": "Top free level reached! The full game unlocks levels {level}+ and three more mini-games",
+		"decorate": "Decorate the home to make the family even happier"
+	}
+}

@@ -160,6 +160,7 @@ func _on_card_tapped(index: int) -> void:
 	if _rules.has_pending_mismatch():
 		_hide_pending_mismatch()
 	var outcome: MemoryRules.FlipOutcome = _rules.flip(index)
+	if outcome != MemoryRules.FlipOutcome.IGNORED: AudioManager.play("card_flip")
 	match outcome:
 		MemoryRules.FlipOutcome.FIRST_CARD:
 			_cards[index].flip_to(true)
@@ -172,6 +173,7 @@ func _on_card_tapped(index: int) -> void:
 
 
 func _on_match(second_index: int) -> void:
+	AudioManager.play_combo("pair_matched", _rules.streak - 1)
 	var icon_id: int = _rules.cards[second_index]
 	for card: MemoryCard in _cards:
 		if _rules.cards[card.card_index] == icon_id:
@@ -185,6 +187,7 @@ func _on_match(second_index: int) -> void:
 
 
 func _on_mismatch() -> void:
+	AudioManager.play("mismatch")
 	_mismatch_countdown = MISMATCH_HIDE_SECONDS
 	for index: int in _revealed_unmatched():
 		_cards[index].shake(MemoryCard.FLIP_SECONDS)
@@ -197,6 +200,7 @@ func _hide_pending_mismatch() -> void:
 
 
 func _on_board_cleared() -> void:
+	AudioManager.play("board_cleared")
 	if _rules.is_last_board():
 		_show_banner("Library tidied!\n+%d shelf bonus\n+%d time bonus" % [_rules.last_board_bonus, _rules.last_finish_bonus])
 		_phase = Phase.ROUND_ENDING
@@ -304,6 +308,7 @@ func _update_timer() -> void:
 	_timer_label.add_theme_color_override("font_color", URGENT_TEXT_COLOUR if urgent else HUD_TEXT_COLOUR)
 	if urgent and whole_seconds != _last_whole_second and _phase == Phase.PLAYING:
 		_pulse_control(_timer_label)
+		AudioManager.play("timer_tick")
 	_last_whole_second = whole_seconds
 
 

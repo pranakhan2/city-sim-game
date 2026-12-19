@@ -159,8 +159,7 @@ func handle_tap(screen_position: Vector2) -> bool:
 				_refresh_placement()
 			return true
 		Mode.BULLDOZE:
-			var cell: Vector2i = _screen_to_cell(screen_position)
-			_select_building(_city_map.get_building_at(cell) if cell != CityGrid.NO_CELL else {})
+			_select_building(_building_at_screen(screen_position))
 			return true
 		Mode.CATALOGUE:
 			# Tapping the world while browsing closes the catalogue.
@@ -527,6 +526,18 @@ func _screen_to_cell(screen_position: Vector2) -> Vector2i:
 		return CityGrid.NO_CELL
 	var cell: Vector2i = _city_map.world_to_cell(point)
 	return cell if _city_map.is_in_bounds(cell) else CityGrid.NO_CELL
+
+
+## The building drawn under [param screen_position]: tall buildings by
+## their box (see [method CityMap.pick_building]), roads by the ground cell.
+func _building_at_screen(screen_position: Vector2) -> Dictionary:
+	var camera: Camera3D = _camera_rig.get_camera()
+	var building: Dictionary = _city_map.pick_building(
+		camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
+	if not building.is_empty():
+		return building
+	var cell: Vector2i = _screen_to_cell(screen_position)
+	return _city_map.get_building_at(cell) if cell != CityGrid.NO_CELL else {}
 
 
 ## The cell at the camera's focus point: the middle of the part of the

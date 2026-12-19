@@ -35,6 +35,15 @@ Furniture decides how well the house restores the family's needs - the
 item would change. Family members who are at home stand by their
 favourite furniture; tap them for their card. Settings (main menu) has
 camera rotate speed, invert rotation and a reset-save option.
+Onboarding and QA pass: new players get a short, skippable guide - the
+family welcomes them, then small goals (lay a road, build the café, play
+Café Match, check the family's needs, visit the home), each with a small
+reward. Afterwards a "Next:" chip under the HUD always suggests what to do
+("Pip wants some fun - build something for Fun", "Reach level 3 to unlock
+the Market Hall"). The free level cap is shown on the level chip, full-game
+mini-games explain why they are locked, level-ups earned in a mini-game are
+announced back in the city, and the economy was retuned (see
+[docs/BALANCE.md](docs/BALANCE.md)).
 
 ## Running
 ```sh
@@ -87,10 +96,11 @@ home/              Home interior: furniture grid and comfort rules, room view, d
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
 ui/                Theme, HUD, main menu, settings, build menu, home menus, info card, toast, widgets
-data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture
+  onboarding/      First-time guide (Onboarding autoload, hint bubble, next-goal chip)
+data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture, onboarding
 tests/             Smoke tests + tiny test framework
 tools/             run_tests.sh, screenshot.sh, build_theme.gd
-docs/              Design and architecture
+docs/              Design, architecture and balance notes
 ```
 
 ## Changing the UI theme

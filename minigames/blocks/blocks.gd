@@ -155,6 +155,7 @@ func _on_drag_started(slot: int, global_position: Vector2) -> void:
 	_end_drag_immediately()
 	_drag_slot = slot
 	_tray_view.set_slot_hidden(slot, true)
+	AudioManager.play("piece_pickup")
 	_drag_sprite = BlocksPieceSprite.new()
 	_drag_sprite.piece = _round.tray[slot]
 	_drag_sprite.cell_size = _board_cell_in_drag_layer()
@@ -212,6 +213,8 @@ func _place_dragged_piece(origin: Vector2i) -> void:
 	var outcome: Dictionary = _round.place(slot, origin)
 	if outcome.is_empty():
 		return
+	AudioManager.play("piece_placed")
+	if outcome["result"].line_count() > 0: AudioManager.play_combo("line_clear", outcome["result"].line_count() - 1)
 	_board_view.play_placement(outcome["result"], outcome["score"], outcome["new_blueprints"])
 	_tray_view.set_tray(_round.tray, _usable_slots(), bool(outcome["dealt"]))
 	_update_score()

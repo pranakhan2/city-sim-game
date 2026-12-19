@@ -164,6 +164,7 @@ func _on_sort_requested(item_id: int, target: int) -> void:
 		SortingRules.SortOutcome.CORRECT, SortingRules.SortOutcome.BINNED:
 			var points: int = _rules.last_points
 			var raised: bool = _rules.multiplier() > multiplier_before
+			AudioManager.play_combo("sort_correct", _rules.multiplier() - 1)
 			_playfield.show_outcome(item_id, target, outcome, func() -> void:
 				_show_popup("+%d" % points, at, POINTS_COLOUR, POPUP_FONT_SIZE)
 				if raised:
@@ -172,6 +173,7 @@ func _on_sort_requested(item_id: int, target: int) -> void:
 				_pulse_control(_streak_label)
 		SortingRules.SortOutcome.WRONG:
 			_playfield.show_outcome(item_id, target, outcome)
+			AudioManager.play("sort_wrong")
 			_show_popup(OOPS_TEXT, at, OOPS_COLOUR, POPUP_FONT_SIZE)
 		_:
 			_playfield.show_outcome(item_id, target, outcome)
@@ -188,6 +190,7 @@ func _on_item_spawned(item: SortingRules.Item) -> void:
 func _on_item_missed(item: SortingRules.Item) -> void:
 	var at: Vector2 = _playfield_to_fx(_playfield.get_item_centre(item.id))
 	_playfield.show_missed(item)
+	AudioManager.play("sort_wrong", 0.85)
 	if at.is_finite():
 		_show_popup(MISSED_TEXT, at, OOPS_COLOUR, POPUP_FONT_SIZE)
 	_update_hud()
@@ -204,6 +207,7 @@ func _on_rush_started(order: SortingRules.RushOrder) -> void:
 
 
 func _on_rush_completed(order: SortingRules.RushOrder, bonus: int) -> void:
+	AudioManager.play("order_delivered")
 	_playfield.set_rush(null)
 	var at: Vector2 = _playfield_to_fx(_playfield.get_target_centre(order.kind))
 	_show_popup(RUSH_DONE_TEXT % bonus, at + Vector2(0, -STREAK_FONT_SIZE * RUSH_POPUP_LINES), RUSH_COLOUR, STREAK_FONT_SIZE)
@@ -242,6 +246,7 @@ func _update_timer() -> void:
 	_background.urgency = 1.0 - seconds_left / URGENT_SECONDS if urgent else 0.0
 	if urgent and whole_seconds != _last_whole_second and not _ending:
 		_pulse_control(_timer_label)
+		AudioManager.play("timer_tick")
 	_last_whole_second = whole_seconds
 
 

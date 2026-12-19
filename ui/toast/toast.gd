@@ -24,6 +24,7 @@ const MAX_WIDTH: float = 620.0
 ## failures never backs up for ages.
 const MAX_QUEUE: int = 4
 
+var _column: VBoxContainer
 var _panel: PanelContainer
 var _label: Label
 var _queue: PackedStringArray = []
@@ -37,6 +38,7 @@ func _ready() -> void:
 	column.offset_top = TOP_OFFSET
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
+	_column = column
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -47,6 +49,12 @@ func _ready() -> void:
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label.custom_minimum_size.x = MAX_WIDTH / 2.0
 	_panel.add_child(_label)
+
+
+## Moves messages down to start at [param top] pixels (never above the
+## default [constant TOP_OFFSET]), e.g. below the onboarding hint.
+func set_top_offset(top: float) -> void:
+	_column.offset_top = maxf(TOP_OFFSET, top)
 
 
 ## Queues [param text] to be shown for a couple of seconds.

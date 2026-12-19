@@ -22,6 +22,10 @@ extends Node
 ## Views and walkers should refresh; paths may have changed.
 signal map_changed
 
+## Height added to a building's data height for tap picking, so pitched
+## roofs and tree crowns drawn above it still count (world units).
+const PICK_ROOF_ALLOWANCE: float = 0.8
+
 ## Scene-tree group the map joins so other systems can find it.
 const GROUP: StringName = &"city_map"
 
@@ -98,6 +102,34 @@ func get_building_world_centre(building: Dictionary) -> Vector3:
 	var footprint: Vector2i = _grid.get_footprint_size(building["id"], building["rotation"])
 	var corner: Vector3 = cell_to_world(building["cell"]) - Vector3(0.5, 0.0, 0.5) * PlaceholderArt.CELL_SIZE
 	return corner + Vector3(footprint.x, 0.0, footprint.y) * PlaceholderArt.CELL_SIZE / 2.0
+
+
+## The building (not a road) whose box the ray from [param ray_origin]
+## along [param ray_direction] hits first, or {}. Taps use this rather
+## than the ground cell under the finger, because the player taps what
+## they see: the roof or front of a tall building is drawn over the cells
+## behind it, so a ground-only pick would miss it (or pick a neighbour).
+func pick_building(ray_origin: Vector3, ray_direction: Vector3) -> Dictionary:
+	var best: Dictionary = {}
+	var best_distance: float = INF
+	for building: Dictionary in get_buildings():
+		if _grid.is_road_building(building["id"]):
+			continue
+		var hit: Variant = get_building_pick_box(building).intersects_ray(ray_origin, ray_direction)
+		if hit is Vector3 and ray_origin.distance_to(hit) < best_distance:
+			best_distance = ray_origin.distance_to(hit)
+			best = building
+	return best
+
+
+## Box used for tapping [param building]: its footprint, from the ground
+## up to its data height plus [constant PICK_ROOF_ALLOWANCE] (roofs, trees).
+func get_building_pick_box(building: Dictionary) -> AABB:
+	var footprint: Vector2i = _grid.get_footprint_size(building["id"], building["rotation"])
+	var size: Vector3 = Vector3(footprint.x, 0.0, footprint.y) * PlaceholderArt.CELL_SIZE
+	size.y = float(get_definition(building).get("height", 0.0)) + PICK_ROOF_ALLOWANCE
+	var centre: Vector3 = get_building_world_centre(building)
+	return AABB(centre - Vector3(size.x, 0.0, size.z) / 2.0, size)
 
 
 ## World position of [param building]'s door (middle of its front edge).

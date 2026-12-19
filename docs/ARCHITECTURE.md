@@ -19,12 +19,13 @@ ui/              HUD, menus, theme, reusable widgets
   family/        MemberCard, FamilyPanel, HappinessChip
   home/          FurnitureMenu (catalogue / placement / selection bars), ComfortPanel
   settings/      SettingsPanel (main menu overlay), GameSettings (device preferences)
+  onboarding/    Onboarding autoload (first-time guide progress), OnboardingHint (bubble + next-goal chip), NextGoal
   toast/         Toast (brief messages)
   widgets/       CostRow, LockIcon, SafeArea
-data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture)
+data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture, onboarding)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
 tools/           run_tests.sh, screenshot.sh, build_theme.gd
-docs/
+docs/            DESIGN, ARCHITECTURE, BALANCE (economy assumptions and tuning notes)
 ```
 
 ## Autoloads (in `core/`, loaded in this order)
@@ -36,6 +37,7 @@ docs/
 | `Economy`    | `can_afford(cost)`, `spend(cost)`, `grant(reward)`; turns mini-game results into rewards using `data/rewards.json`; pays out on `minigame_finished`. |
 | `SaveManager`| Serialises `GameState` to `user://save.json`; loads at startup; autosaves on change (debounced 2 s), on window close and when the app is backgrounded. Versioned format. |
 | `SceneRouter`| Switches between menus, city, home interior and mini-games with a fade; remembers where to return after a mini-game; hands context to the home scene; adapts the UI base size to portrait/landscape. |
+| `Onboarding` | (`ui/onboarding/onboarding_controller.gd`) First-time guide progress: current step, completion on EventBus events, step rewards, skip. Draws nothing; see "Onboarding" below. |
 
 Costs and rewards are `Dictionary` values keyed by resource id:
 `{"coins": 100, "materials": 5}`. Resource ids: `coins`, `materials`, `supplies`
@@ -57,6 +59,8 @@ is private.
 | `building_placed(building_id: String, cell: Vector2i)` | GameState.add_building | `cell` = origin cell. |
 | `building_removed(cell: Vector2i)` | GameState.remove_building_at | |
 | `need_changed(member_id: String, need: String, value: float)` | FamilyController | 0..100; emitted when a need moves by a whole point (not every frame). |
+| `family_viewed(member_id: String)` | FamilyController | Member card opened (`""` = family panel). Onboarding's "check on the family" step. |
+| `home_entered` | HomeScene | End of the home interior's `_ready`. Onboarding's "visit our home" step. |
 | `minigame_requested(minigame_id: String)` | anyone (e.g. a building tap) | SceneRouter opens it. |
 | `minigame_finished(minigame_id: String, result: MinigameResult)` | MinigameBase.finish | Economy grants `result.rewards`. |
 | `state_changed` | GameState mutators | SaveManager debounces into an autosave. |
@@ -81,6 +85,7 @@ Fields (read freely, write only via methods): `resources`, `city_xp`,
 - `reset_to_new_game()`, `to_save_dict() -> Dictionary`, `load_from_save_dict(data)`
 - `get_resource(id) -> int`; `apply_resource_delta(delta)` (**Economy only**)
 - `add_xp(amount)`, `get_level_progress() -> float`, `get_xp_to_next_level() -> int`
+- `is_at_free_level_cap() -> bool` - not unlocked, at the free cap, and higher levels exist (the HUD, level-up toast and next-goal chip say so instead of stalling silently)
 - `set_full_game_unlocked(unlocked)` - level cap lifts immediately (xp keeps accumulating while capped)
 - `add_building(id, cell, rotation = 0)`, `remove_building_at(cell) -> bool`, `get_building_at(cell) -> Dictionary`
   (GameState only records; validation - cost, overlap, roads - is the city system's job)
@@ -103,6 +108,7 @@ Fields (read freely, write only via methods): `resources`, `city_xp`,
 - `start_minigame(minigame_id) -> bool` - registry lookup; refuses unknown ids and `requires_full_game` games when locked
 - `open_minigame_scene(scene_path, minigame_id)` - bypasses the registry (prototypes/debug)
 - `return_from_minigame()`, `is_routed_minigame_active() -> bool`, `current_minigame_id`
+- `is_transitioning() -> bool` - a fade is running; every navigation call is ignored meanwhile (double taps on Play / Continue / Enter home / New Game cannot open two scenes or clear the hand-over context)
 - signal `scene_changed(scene_path)`; constants `MAIN_MENU_SCENE`, `CITY_SCENE`, `HOME_SCENE`
 
 ### CameraRig (`core/camera/camera_rig.gd`, `class_name CameraRig`)
@@ -149,6 +155,7 @@ Treat returned records as read-only.
 - Geometry: `get_district_size() -> Vector2i`, `cell_to_world(cell) -> Vector3` (cell centre, y = 0), `world_to_cell(world) -> Vector2i`, `get_building_world_centre(building) -> Vector3`, `get_building_door_world(building) -> Vector3`, `is_in_bounds(cell)`, `is_cell_free(cell)`, `is_road(cell)`
 - Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`,
   `get_serves(building) -> Dictionary` (**use this, not the definition's "serves"**: the family house's comes from its furniture via `HomeStore.get_home_serves()`), `refresh_home_serves()` (re-read the home; done on load), `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
+- Picking: `pick_building(ray_origin, ray_direction) -> Dictionary` - first non-road building whose box (`get_building_pick_box(building) -> AABB`: footprint x data height + `PICK_ROOF_ALLOWANCE`) the ray hits. City taps, bulldoze selection and "Send to" use it, so tapping a roof picks that building rather than the ground cell behind it.
 - Rules: `can_place(building_id, cell, rotation = 0) -> CityGrid.PlacementCheck` (`.ok`, `.reason`; checks bounds, overlap, buildable, unlock level, cost - a missing road is allowed, it just shows a warning), `place(building_id, cell, rotation = 0) -> bool` (spends via Economy, grants `build_xp`), `can_move(origin, new_cell, new_rotation)`, `move_building(origin, new_cell, new_rotation) -> bool` (free), `get_remove_refusal(building) -> String` (`""` = removable), `get_refund(building) -> Dictionary`, `remove(cell) -> bool` (refund = cost x `refund_ratio`)
 - Catalogue: `is_unlocked(id)`, `get_unlock_level(id)`, `is_buildable(id)`, `get_cost(id)`, `get_categories() -> Array[Dictionary]`, `get_catalogue(category) -> Array[Dictionary]`
 - `get_grid() -> CityGrid` for read-only queries (e.g. `get_road_neighbour_mask`, `get_footprint_cells`, `get_door_position`).
@@ -168,7 +175,10 @@ var route: Array[Vector2i] = map.find_path(
 `city.gd` wires the nodes and routes taps (build mode first, else the
 building info card); `CityView` draws from CityMap; `BuildController` runs the
 catalogue / placement ghost / road painting / bulldoze-move tools and drives
-`BuildMenu`. A new city gets `starting_layout` from `data/city.json` once
+`BuildMenu`. The building info card refreshes when the map changes and
+closes if its building was removed or moved; a hosted game that needs the
+full game shows a disabled "Full game only" button with a one-line
+explanation. A new city gets `starting_layout` from `data/city.json` once
 (flag `starting_layout_placed` in `GameState.get_system_data("city")`).
 Input: pressing on the ghost is claimed by BuildController (it is added after
 CameraRig, so its `_unhandled_input` runs first); everything else reaches
@@ -182,6 +192,7 @@ Resource chips, level + xp bar, Menu button; updates itself from EventBus.
 - `get_bottom_edge() -> float` - y of the bar's bottom (it wraps in portrait), for placing panels below it
 - Keeps clear of notches / system bars using `SafeArea.get_insets(viewport)` (`ui/widgets/safe_area.gd`; checked on mobile and full-screen windows, 0 elsewhere)
 - `format_amount(amount) -> String` (static, thousands separators)
+- The level chip shows "Full game: more levels" (with a tooltip) while `GameState.is_at_free_level_cap()`.
 
 #### Family (`family/`, Milestone 3)
 `FamilyController` (node "Family" in the city scene, created by `city.gd`)
@@ -195,6 +206,7 @@ open (not in mini-games, menus, or while the game is closed).
 - `get_visitor_names(building) -> PackedStringArray`, `get_visitors(building) -> Array[Dictionary]` (`{"id", "name", "colour"}`) - who is inside (the building info card shows each as a button that opens their card)
 - `get_member_ids_at_home() -> PackedStringArray` (at the house door or inside it; handed to the home interior), `save_now()`
 - `get_covered_height()`, `get_card_member_id()`, `get_focus_point()` - for keeping the carded member visible above the card
+- `get_happiness_chip() -> Control` - the HUD heart, so the onboarding hint can point at it
 - `get_members() -> Array[FamilyMember]`, `get_member(id)`, `get_actor(id) -> MemberActor`, `get_happiness() -> float`
 - `care(member_id, action_id) -> bool` - spends the care action's cost via Economy, restores needs, no xp
 - `send_member_to(member_id, building) -> String` - "" or a player-facing refusal
@@ -287,6 +299,44 @@ Needs do not decay indoors (only the open city runs the clock).
 - Members at home stand next to the furniture that best boosts their
   lowest need (no indoor pathfinding). Positions are not saved.
 
+## Onboarding (`ui/onboarding/`)
+A light, skippable first-time guide, then a permanent "next goal" chip.
+
+- `Onboarding` (autoload, `onboarding_controller.gd`) walks the steps in
+  `data/onboarding.json`: welcome (button) -> lay a road -> build the café
+  (skipped if it already stands) -> play Café Match -> check on the family ->
+  visit the home. A step completes on its EventBus event (`building_placed`,
+  `minigame_finished`, `family_viewed`, `home_entered`) - in whatever scene it
+  happens, which is why it is an autoload - and grants its `reward` via
+  `Economy.grant`. API: `is_active()`, `is_over()`, `get_current_step()`
+  (texts filled with the family's names), `get_step_number()`,
+  `get_step_count()`, `press_step_button()`, `skip()`,
+  `consume_pending_celebration()`, `get_next_goal_texts()`; signals `changed`,
+  `step_completed(step, reward)`.
+- `OnboardingHint` (CanvasLayer 12, created by city.gd and home.gd) shows the
+  step as a speech bubble from a family member below the HUD: goal, help
+  text, reward, Skip guide (confirmation) and a minimise button. It never
+  blocks input outside itself: the highlight around a registered target
+  (`register_target("build_button" | "family_chip", control)`) ignores the
+  mouse, and the bubble drops to a one-line header whenever a bottom panel
+  needs the room (`set_available_bottom(y)`). Scenes read `get_bottom_edge()`
+  (toasts go below it, `Toast.set_top_offset`), `get_top_inset()` (portrait:
+  camera top inset) and `get_left_inset()` (landscape: the city frames the
+  town to its right). A completed step shows "Done - ... +rewards" the next
+  time a hint is on screen (e.g. back from the mini-game); the last step shows
+  a "You're all set" bubble with Got it.
+- After the guide (finished or skipped), the city calls
+  `enable_next_goals(city_map)`: a slim chip refreshed every 2 s from
+  `NextGoal.suggest(city_map)` (node-free, `next_goal.gd`): a need no
+  connected building serves with at least `well_served_amount` ("Pip wants
+  some fun - build something for Fun"), a building without a road, an
+  affordable new building, the next level's unlock, saving up, the free
+  level cap, decorating. Buildings that would do nothing for the player
+  (no needs served and a locked mini-game) are never suggested.
+- Saved in system section `"onboarding"`: `{"step", "finished", "skipped"}`.
+  A save without the section but with xp counts as finished (no tour for
+  existing players).
+
 ## Settings
 `SettingsPanel` (main menu) offers rotate speed, invert rotation and
 "Reset save..." (confirmation, then `SaveManager.start_new_game()`).
@@ -325,8 +375,9 @@ complete template.
   signals `round_started`, `round_finished(result)`.
 - The base adds a pause button (top-right, also Esc/back and auto-pause on
   app background) that pauses the tree; your nodes stop automatically.
-- Continue/Quit: when opened via SceneRouter, returns to the previous scene;
-  when run stand-alone (F6), a new round starts.
+- Continue/Quit: when opened via SceneRouter, returns to the previous scene
+  (once - repeat taps during the fade are ignored); when run stand-alone
+  (F6), a new round starts. Quit pays nothing.
 - Pure game rules live in a separate plain class (e.g. `match3_board.gd`,
   no nodes) so they can be smoke-tested headlessly.
 - Never touch `GameState` directly.
@@ -344,12 +395,13 @@ documented `_example_entry`.
 | `resources.json` | Resource ids, names, HUD colours/letters, starting purse. |
 | `levels.json` | Cumulative xp per level, `free_level_cap` (3). |
 | `rewards.json` | Reward profiles: 3 grants (1/2/3 stars) each; keys are resource ids + `xp`. |
-| `minigames.json` | Mini-game registry (empty until Milestone 4). |
+| `minigames.json` | Mini-game registry (id, title, description, scene, host_building, reward_profile, requires_full_game). |
 | `buildings.json` | Building catalogue: id, name, category (catalogue tab), cost, build_xp, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, optional buildable / removable, style, colour, height. |
 | `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
 | `needs.json` | Needs (id, name, icon_text for bubbles, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
 | `family.json` | Starting family: surname, default_start_need, members (id, name, colour, hair_colour, scale, trait, start_needs) and traits (name, description, decay_multipliers). |
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
+| `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
 | `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 
 ## City ↔ family contract
@@ -377,7 +429,11 @@ Family entries: `{"id", "name", "colour": "#rrggbb", "hair_colour", "scale",
 (trait details are looked up from `family.json` on load). System section
 `"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap).
 System section `"home"`: `{"furniture": [{"id", "cell": [x, y], "rotation"}]}`
-(missing = the starter set; written on the first home visit or change). Systems
+(missing = the starter set; written on the first home visit or change). System
+section `"city"`: `{"starting_layout_placed": bool, "announced_level": int}` -
+the last level-up shown to the player; most level-ups happen while a
+mini-game pays out, so the city announces any newer level (with its
+unlocks) when it next opens. System section `"onboarding"`: see Onboarding. Systems
 contribute through `GameState`; they never write files themselves. Missing
 fields load as new-game defaults; a corrupt file is moved to
 `save.corrupt.json` and a fresh game starts.
@@ -389,3 +445,18 @@ fields load as new-game defaults; a corrupt file is moved to
   on failure or any script error.
 - `tools/screenshot.sh <res://scene.tscn> <out.png> [WxH] [frames]` - renders
   under xvfb with software GL. Reads your save, never writes it.
+
+## Audio (`core/audio/`)
+`AudioManager` (autoload) plays all sound. Most sounds are triggered from
+`EventBus` signals inside the manager, so gameplay code rarely calls it.
+
+- `AudioManager.play(sfx_id, pitch_scale := 1.0, volume_db := 0.0)` — one-shot effect.
+- `AudioManager.play_combo(sfx_id, step)` — same sound, pitch rising with a combo step.
+- `AudioManager.play_countdown_tick()` — the shared "time is running out" tick.
+- `AudioManager.play_music(track_id)` — crossfades to `town` or `games`; follows the scene automatically.
+- Every button gets a tap sound automatically; override one with `button.set_meta(&"sfx", id)`.
+
+Sound ids, volumes, pitch variance and rate limits live in `data/audio.json`.
+The WAV files in `core/audio/sfx/` and `core/audio/music/` are generated by
+`tools/audio/generate_audio.gd` and can be replaced by real recordings of the
+same name. Run the game with `-- --audio-log` to print every sound played.

@@ -66,6 +66,7 @@ func is_paused() -> bool:
 func set_paused(paused: bool) -> void:
 	_menu.visible = paused
 	get_tree().paused = paused
+	if paused: AudioManager.play("panel_open")
 
 
 func _build_pause_button() -> void:

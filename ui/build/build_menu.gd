@@ -147,6 +147,7 @@ func hide_all() -> void:
 
 ## Shows the catalogue on the last used tab (the first tab the first time).
 func show_catalogue() -> void:
+	if not _catalogue.visible: AudioManager.play("panel_open")
 	hide_all()
 	if _current_category.is_empty() and not _city_map.get_categories().is_empty():
 		_select_category(String(_city_map.get_categories()[0].get("id", "")))

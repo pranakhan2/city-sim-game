@@ -149,6 +149,14 @@ func get_level_progress() -> float:
 	return clampf(float(city_xp - current_floor) / float(next_floor - current_floor), 0.0, 1.0)
 
 
+## True when the free version's level cap is what stops the level rising
+## (not unlocked, at the cap, and the full game has higher levels). UI uses
+## it to say so instead of showing an xp bar that silently stops.
+func is_at_free_level_cap() -> bool:
+	var cap: int = GameData.get_free_level_cap()
+	return not full_game_unlocked and city_level >= cap and cap < GameData.get_max_level()
+
+
 ## Xp still needed to reach the next level (0 if there is no next level).
 func get_xp_to_next_level() -> int:
 	if city_level >= _effective_max_level():

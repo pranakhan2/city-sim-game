@@ -42,8 +42,16 @@ const SERVE_ENTRY: String = "%s +%d"
 const WARNING_NO_ROAD: String = "Not connected to a road - it won't open until a road touches it."
 const PLAY_TEXT: String = "Play %s"
 const NOTE_COMING_SOON: String = "A mini-game will open here soon."
-const NOTE_FULL_GAME: String = "This mini-game comes with the full game."
+const NOTE_FULL_GAME: String = "%s is part of the full game: one unlock opens every mini-game and city levels beyond %d."
+const PLAY_LOCKED_TEXT: String = "Full game only"
 const NOTE_NEEDS_ROAD: String = "Connect it to a road to play here."
+
+## Targets the onboarding hint may point at (data/onboarding.json "highlight").
+const HINT_TARGET_BUILD: String = "build_button"
+const HINT_TARGET_FAMILY: String = "family_chip"
+
+## Gap between the onboarding hint and toasts below it.
+const TOAST_GAP: float = 8.0
 
 ## Context key the home interior reads (see home/home.gd).
 const HOME_CONTEXT_PRESENT: String = "present_member_ids"
@@ -51,6 +59,9 @@ const HOME_CONTEXT_PRESENT: String = "present_member_ids"
 ## Level-up announcement ("Level 3! New: Market Hall, Community Hall").
 const LEVEL_UP_TEXT: String = "Level %d!"
 const LEVEL_UP_UNLOCKS_TEXT: String = "Level %d! New: %s"
+## Added when the level-up reaches the free version's cap, so the next
+## level not coming is never a silent stall.
+const LEVEL_CAP_SUFFIX: String = "\nThat's the top free level - the full game unlocks more."
 
 @onready var _sun: DirectionalLight3D = $Sun
 @onready var _camera_rig: CameraRig = $CameraRig
@@ -64,11 +75,17 @@ var _info_card: BuildingInfoCard
 var _toast: Toast
 var _family: FamilyController
 var _build_button: Button
+var _hint: OnboardingHint
 
 ## Building whose info card is open ({} if none).
 var _info_building: Dictionary = {}
 
-## Last level seen, to announce only real level-ups with their unlocks.
+## Key in the "city" system data holding the last level announced to the
+## player. Saved because most level-ups happen while a mini-game pays out,
+## when the city is not open: the city announces them when it opens again.
+const ANNOUNCED_LEVEL_KEY: String = "announced_level"
+
+## Last level announced, to announce only real level-ups with their unlocks.
 var _known_level: int = 1
 
 ## Bottom panel height last given to the camera, and what the open panel
@@ -81,7 +98,6 @@ func _ready() -> void:
 	_sun.rotation_degrees = SUN_ROTATION_DEGREES
 	_create_nodes()
 	_configure_camera()
-	_known_level = GameState.city_level
 	GameSettings.apply_to_camera(_camera_rig)
 	_camera_rig.tapped.connect(_on_world_tapped)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
@@ -89,6 +105,8 @@ func _ready() -> void:
 	_build_button.theme_type_variation = &"AccentButton"
 	if OS.is_debug_build():
 		_hud.add_action_button(DEBUG_REWARD_TEXT, _on_debug_reward_pressed)
+	_create_onboarding_hint()
+	_announce_missed_level_up()
 
 
 func _create_nodes() -> void:
@@ -117,6 +135,7 @@ func _create_nodes() -> void:
 	_info_card.home_pressed.connect(_on_enter_home_pressed)
 	_info_card.visitor_pressed.connect(_on_visitor_pressed)
 	_info_card.closed.connect(func() -> void: _info_building = {})
+	_city_map.map_changed.connect(_on_map_changed)
 
 	_family = FamilyController.new()
 	_family.name = "Family"
@@ -135,6 +154,18 @@ func _create_nodes() -> void:
 	_build.moving_building_changed.connect(_view.set_hidden_origin)
 
 
+## The first-time guide's bubble (then the next-goal chip), pointing at the
+## Build button and the family's happiness heart when a step asks.
+func _create_onboarding_hint() -> void:
+	_hint = OnboardingHint.new()
+	_hint.name = "OnboardingHint"
+	add_child(_hint)
+	_hint.setup(_hud)
+	_hint.register_target(HINT_TARGET_BUILD, _build_button)
+	_hint.register_target(HINT_TARGET_FAMILY, _family.get_happiness_chip())
+	_hint.enable_next_goals(_city_map)
+
+
 func _configure_camera() -> void:
 	var half_extent: Vector2 = (Vector2(_city_map.get_district_size()) / 2.0 + Vector2.ONE * PAN_MARGIN_CELLS) * PlaceholderArt.CELL_SIZE
 	_camera_rig.pan_limit = half_extent
@@ -151,11 +182,10 @@ func _on_world_tapped(screen_position: Vector2) -> void:
 	if _family.handle_tap(screen_position):
 		return
 	_family.close_cards()
-	var point: Vector3 = _camera_rig.screen_to_ground(screen_position)
-	if point == Vector3.INF:
-		return
-	var building: Dictionary = _city_map.get_building_at(_city_map.world_to_cell(point))
-	if building.is_empty() or _city_map.get_grid().is_road_building(building["id"]):
+	var camera: Camera3D = _camera_rig.get_camera()
+	var building: Dictionary = _city_map.pick_building(
+		camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
+	if building.is_empty():
 		_info_card.close()
 		return
 	_show_info_card(building)
@@ -174,11 +204,14 @@ func _show_info_card(building: Dictionary) -> void:
 		if minigame.is_empty():
 			note = NOTE_COMING_SOON
 		else:
-			play_text = PLAY_TEXT % String(minigame.get("title", minigame_id))
+			var title: String = String(minigame.get("title", minigame_id))
+			play_text = PLAY_TEXT % title
 			var locked: bool = bool(minigame.get("requires_full_game", false)) and not GameState.full_game_unlocked
 			play_enabled = connected and not locked
 			if locked:
-				note = NOTE_FULL_GAME
+				# Say plainly why it can't be played so it never looks broken.
+				play_text = PLAY_LOCKED_TEXT
+				note = NOTE_FULL_GAME % [title, GameData.get_free_level_cap()]
 			elif not connected:
 				note = NOTE_NEEDS_ROAD
 	var details: String = _describe_serves(_city_map.get_serves(building))
@@ -204,6 +237,19 @@ static func _describe_serves(serves: Dictionary) -> String:
 ## Keeps an open info card's "Inside now" line current.
 func _on_visitors_changed() -> void:
 	if not _info_building.is_empty() and _info_card.visible:
+		_show_info_card(_info_building)
+
+
+## Keeps an open info card truthful when the map changes under it: a
+## removed or moved building closes it (its Play button must not launch a
+## game from a building that is gone); anything else refreshes it (a new
+## road may have connected it).
+func _on_map_changed() -> void:
+	if _info_building.is_empty() or not _info_card.visible:
+		return
+	if _city_map.get_building_at(_info_building["cell"]) != _info_building:
+		_info_card.close()
+	else:
 		_show_info_card(_info_building)
 
 
@@ -255,8 +301,12 @@ func _on_build_mode_changed(active: bool) -> void:
 func _process(_delta: float) -> void:
 	var inset: float = maxf(maxf(_build_menu.get_covered_height(), _info_card.get_covered_height()), _family.get_covered_height())
 	var subject: String = _current_attention_subject()
-	# The HUD covers the top; centre things in the space between it and the panel.
-	_camera_rig.top_inset = _hud.get_bottom_edge()
+	# The HUD (and a full-width guide bubble) covers the top; centre things
+	# in the space between it and the panel.
+	_camera_rig.top_inset = maxf(_hud.get_bottom_edge(), _hint.get_top_inset())
+	_camera_rig.left_inset = _hint.get_left_inset()
+	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
+	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
 	if inset_changed:
 		_applied_inset = inset
@@ -264,7 +314,7 @@ func _process(_delta: float) -> void:
 	# Only nudge the camera when a panel opens/resizes or starts being about
 	# something else - never while the player pans or drags the ghost about.
 	if not subject.is_empty() and (inset_changed or subject != _attention_subject):
-		_camera_rig.keep_in_view(_current_attention_point(), _hud.get_bottom_edge())
+		_camera_rig.keep_in_view(_current_attention_point(), _camera_rig.top_inset)
 	_attention_subject = subject
 
 
@@ -291,9 +341,18 @@ func _current_attention_point() -> Vector3:
 
 # --- Progress ----------------------------------------------------------------------
 
+## Announces a level reached since the city was last open (e.g. from a
+## mini-game's rewards). Saves without an announcement count as seen.
+func _announce_missed_level_up() -> void:
+	var saved: Dictionary = GameState.get_system_data(CityMap.SYSTEM_KEY)
+	_known_level = int(saved.get(ANNOUNCED_LEVEL_KEY, GameState.city_level))
+	_on_city_level_changed(GameState.city_level)
+
+
 func _on_city_level_changed(level: int) -> void:
 	if level <= _known_level:
 		_known_level = level
+		_remember_announced_level()
 		return
 	var names: PackedStringArray = []
 	for definition: Dictionary in GameData.get_buildings():
@@ -301,7 +360,19 @@ func _on_city_level_changed(level: int) -> void:
 		if unlock_level > _known_level and unlock_level <= level and bool(definition.get("buildable", true)):
 			names.append(String(definition.get("name", "")))
 	_known_level = level
-	_toast.show_message(LEVEL_UP_UNLOCKS_TEXT % [level, ", ".join(names)] if not names.is_empty() else LEVEL_UP_TEXT % level)
+	var message: String = LEVEL_UP_UNLOCKS_TEXT % [level, ", ".join(names)] if not names.is_empty() else LEVEL_UP_TEXT % level
+	if GameState.is_at_free_level_cap():
+		message += LEVEL_CAP_SUFFIX
+	_toast.show_message(message)
+	_remember_announced_level()
+
+
+func _remember_announced_level() -> void:
+	var saved: Dictionary = GameState.get_system_data(CityMap.SYSTEM_KEY)
+	if int(saved.get(ANNOUNCED_LEVEL_KEY, -1)) == _known_level:
+		return
+	saved[ANNOUNCED_LEVEL_KEY] = _known_level
+	GameState.set_system_data(CityMap.SYSTEM_KEY, saved)
 
 
 func _on_debug_reward_pressed() -> void:

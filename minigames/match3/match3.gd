@@ -148,8 +148,10 @@ func _play_turn(from_cell: Vector2i, to_cell: Vector2i, token: int) -> void:
 	var id_from: int = _board.get_piece(from_cell).id
 	var id_to: int = _board.get_piece(to_cell).id
 	if not _board.swap(from_cell, to_cell):
+		AudioManager.play("invalid_move")
 		await _board_view.animate_invalid_swap(id_from, id_to, from_cell, to_cell)
 		return
+	AudioManager.play("swap")
 	await _board_view.animate_swap(id_from, id_to, from_cell, to_cell)
 	if token != _flow_token:
 		return
@@ -161,6 +163,7 @@ func _play_turn(from_cell: Vector2i, to_cell: Vector2i, token: int) -> void:
 	while step != null:
 		var points: int = _round.score_step(step, cascade_index)
 		_update_score()
+		AudioManager.play_combo("match_pop", cascade_index)
 		await _board_view.animate_step(step, points, Match3Round.combo_multiplier(cascade_index))
 		if token != _flow_token:
 			return

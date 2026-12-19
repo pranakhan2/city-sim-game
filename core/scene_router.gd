@@ -82,6 +82,10 @@ func go_to_scene(scene_path: String) -> void:
 
 ## Opens the main menu.
 func go_to_main_menu() -> void:
+	# Checked before clearing anything, so a double tap during the fade
+	# cannot wipe the context of the transition already under way.
+	if _is_transitioning:
+		return
 	_clear_minigame_context()
 	scene_context = {}
 	go_to_scene(MAIN_MENU_SCENE)
@@ -89,6 +93,8 @@ func go_to_main_menu() -> void:
 
 ## Opens the city view (also the way back from the home interior).
 func go_to_city() -> void:
+	if _is_transitioning:
+		return
 	_clear_minigame_context()
 	scene_context = {}
 	go_to_scene(CITY_SCENE)
@@ -130,6 +136,11 @@ func open_minigame_scene(scene_path: String, minigame_id: String) -> void:
 	go_to_scene(scene_path)
 
 
+## True while a fade between scenes is running (new navigation is ignored).
+func is_transitioning() -> bool:
+	return _is_transitioning
+
+
 ## True while a mini-game opened through the router is running. A mini-game
 ## scene run directly from the editor sees false here.
 func is_routed_minigame_active() -> bool:
@@ -139,6 +150,8 @@ func is_routed_minigame_active() -> bool:
 ## Leaves the current mini-game and returns to the scene that opened it
 ## (the city if the mini-game was not opened through the router).
 func return_from_minigame() -> void:
+	if _is_transitioning:
+		return
 	var destination: String = _return_scene if not _return_scene.is_empty() else CITY_SCENE
 	_clear_minigame_context()
 	go_to_scene(destination)

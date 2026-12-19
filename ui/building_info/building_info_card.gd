@@ -96,6 +96,7 @@ func show_info(title: String, details: String, warning: String, note: String, pl
 	_play_button.visible = not play_text.is_empty()
 	_play_button.text = play_text
 	_play_button.disabled = not play_enabled
+	if not visible: AudioManager.play("panel_open")
 	show()
 
 

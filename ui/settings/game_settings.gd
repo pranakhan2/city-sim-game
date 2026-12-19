@@ -2,8 +2,8 @@
 ## (static helpers; stored in [code]user://settings.cfg[/code]).
 ##
 ## Kept apart from SaveManager's save on purpose: resetting the save never
-## resets someone's camera preferences. Today it holds camera options; add
-## audio volumes here once the game has sound.
+## resets someone's camera preferences. It holds camera options and the
+## music / sound-effect volumes (applied by AudioManager).
 ##
 ## Usage: [code]GameSettings.apply_to_camera(camera_rig)[/code] in any scene
 ## with a [CameraRig]; the settings panel calls the setters.
@@ -23,6 +23,13 @@ const DEFAULT_ROTATE_SENSITIVITY: float = 1.0
 const MIN_ROTATE_SENSITIVITY: float = 0.25
 const MAX_ROTATE_SENSITIVITY: float = 2.5
 const DEFAULT_INVERT_ROTATION: bool = false
+
+## Audio section and keys. Volumes are linear 0..1 (0 = off).
+const SECTION_AUDIO: String = "audio"
+const KEY_MUSIC_VOLUME: String = "music_volume"
+const KEY_SFX_VOLUME: String = "sfx_volume"
+const DEFAULT_MUSIC_VOLUME: float = 0.6
+const DEFAULT_SFX_VOLUME: float = 0.8
 
 ## Loaded once and kept, so scenes can read it cheaply.
 static var _config: ConfigFile = null
@@ -47,6 +54,27 @@ static func get_invert_rotation() -> bool:
 ## Saves the invert-rotation choice.
 static func set_invert_rotation(value: bool) -> void:
 	_store(SECTION_CAMERA, KEY_INVERT_ROTATION, value)
+
+
+## Music volume, linear 0..1. Use AudioManager.set_music_volume to change
+## it (that also applies it to the mixer).
+static func get_music_volume() -> float:
+	return clampf(float(_load().get_value(SECTION_AUDIO, KEY_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME)), 0.0, 1.0)
+
+
+## Saves the music volume (clamped to 0..1).
+static func set_music_volume(value: float) -> void:
+	_store(SECTION_AUDIO, KEY_MUSIC_VOLUME, clampf(value, 0.0, 1.0))
+
+
+## Sound-effects volume, linear 0..1 (see [method get_music_volume]).
+static func get_sfx_volume() -> float:
+	return clampf(float(_load().get_value(SECTION_AUDIO, KEY_SFX_VOLUME, DEFAULT_SFX_VOLUME)), 0.0, 1.0)
+
+
+## Saves the sound-effects volume (clamped to 0..1).
+static func set_sfx_volume(value: float) -> void:
+	_store(SECTION_AUDIO, KEY_SFX_VOLUME, clampf(value, 0.0, 1.0))
 
 
 ## Copies the camera preferences onto [param camera_rig].
