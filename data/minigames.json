@@ -1,0 +1,13 @@
+{
+	"_comment": "Registry of playable mini-games. Add one object per game to 'minigames'. See '_example_entry' for the format (it is documentation only and is never loaded as a game).",
+	"_example_entry": {
+		"id": "match3",
+		"title": "Café Match",
+		"description": "Swap treats to make rows of three.",
+		"scene": "res://minigames/match3/match3.tscn",
+		"host_building": "cafe",
+		"reward_profile": "supplies_focus",
+		"requires_full_game": false
+	},
+	"minigames": []
+}

@@ -1,0 +1,8 @@
+{
+	"_comment": "The three spendable resources. starting_amount is the purse a brand-new player begins with. colour is used by the HUD chips.",
+	"resources": [
+		{ "id": "coins", "name": "Coins", "icon_text": "C", "colour": "#f2b632", "starting_amount": 500 },
+		{ "id": "materials", "name": "Materials", "icon_text": "M", "colour": "#a8774a", "starting_amount": 40 },
+		{ "id": "supplies", "name": "Supplies", "icon_text": "S", "colour": "#5fae6b", "starting_amount": 20 }
+	]
+}

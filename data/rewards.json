@@ -1,0 +1,40 @@
+{
+	"_comment": "Reward profiles turn a mini-game star rating into a grant. 'stars' holds exactly three grants: index 0 = 1 star, 1 = 2 stars, 2 = 3 stars. Keys are resource ids plus the special key 'xp' (city experience). A mini-game names its profile in minigames.json; unknown profiles fall back to 'default'.",
+	"profiles": {
+		"default": {
+			"stars": [
+				{ "coins": 30, "xp": 10 },
+				{ "coins": 60, "xp": 20 },
+				{ "coins": 100, "xp": 35 }
+			]
+		},
+		"coins_focus": {
+			"stars": [
+				{ "coins": 50, "xp": 10 },
+				{ "coins": 100, "xp": 20 },
+				{ "coins": 170, "xp": 35 }
+			]
+		},
+		"supplies_focus": {
+			"stars": [
+				{ "coins": 20, "supplies": 5, "xp": 10 },
+				{ "coins": 40, "supplies": 10, "xp": 20 },
+				{ "coins": 70, "supplies": 18, "xp": 35 }
+			]
+		},
+		"materials_focus": {
+			"stars": [
+				{ "coins": 20, "materials": 6, "xp": 10 },
+				{ "coins": 40, "materials": 12, "xp": 20 },
+				{ "coins": 70, "materials": 20, "xp": 35 }
+			]
+		},
+		"debug": {
+			"stars": [
+				{ "coins": 100, "materials": 10, "supplies": 10, "xp": 40 },
+				{ "coins": 200, "materials": 20, "supplies": 20, "xp": 80 },
+				{ "coins": 300, "materials": 30, "supplies": 30, "xp": 120 }
+			]
+		}
+	}
+}

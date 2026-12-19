@@ -1,0 +1,219 @@
+## The always-on-top heads-up display for the city view.
+##
+## Shows a chip per resource (coins / materials / supplies, from
+## data/resources.json), the city level with an xp bar, and a Menu button.
+## It never reads other systems' nodes: it listens to EventBus and reads
+## GameState only to draw its initial values.
+##
+## Usage: instance [code]ui/hud/hud.tscn[/code] in any scene. Other screens
+## may add their own buttons via [method add_action_button].
+class_name Hud
+extends CanvasLayer
+
+## Draw above the 3D world and city UI, below mini-game overlays and fades.
+const HUD_LAYER: int = 10
+
+## Gap between the HUD and the screen edges.
+const SCREEN_MARGIN: int = 12
+
+## Diameter of the coloured circle on each resource chip.
+const CHIP_ICON_SIZE: Vector2 = Vector2(44, 44)
+
+## Font size of the letter inside the chip icon.
+const CHIP_ICON_FONT_SIZE: int = 24
+
+## Smallest width of a chip's amount so the HUD does not jitter as numbers grow.
+const CHIP_AMOUNT_MIN_WIDTH: float = 90.0
+
+## Size of the xp progress bar.
+const XP_BAR_SIZE: Vector2 = Vector2(160, 18)
+
+## How much a value "pops" when it changes, and for how long.
+const PULSE_SCALE: float = 1.25
+const PULSE_SECONDS: float = 0.25
+
+## Thin padding used inside the compact HUD panels.
+const COMPACT_PANEL_PADDING: Vector2 = Vector2(18, 8)
+
+## Resource id -> amount Label.
+var _amount_labels: Dictionary = {}
+var _level_label: Label
+var _xp_bar: ProgressBar
+var _right_buttons: HBoxContainer
+
+
+func _ready() -> void:
+	layer = HUD_LAYER
+	_build()
+	_refresh_all()
+	EventBus.resources_changed.connect(_on_resources_changed)
+	EventBus.city_level_changed.connect(_on_city_level_changed)
+	EventBus.city_xp_changed.connect(_on_city_xp_changed)
+	EventBus.game_loaded.connect(_refresh_all)
+
+
+## Adds a button to the HUD's top-right group (left of Menu) and returns it.
+## Lets other screens (city build menu, debug tools) share the HUD bar.
+func add_action_button(text: String, on_pressed: Callable) -> Button:
+	var button: Button = Button.new()
+	button.text = text
+	button.pressed.connect(on_pressed)
+	_right_buttons.add_child(button)
+	_right_buttons.move_child(button, 0)
+	return button
+
+
+## Formats a number with thousands separators, e.g. 12500 -> "12,500".
+static func format_amount(amount: int) -> String:
+	var digits: String = str(absi(amount))
+	var grouped: String = ""
+	while digits.length() > 3:
+		grouped = "," + digits.substr(digits.length() - 3) + grouped
+		digits = digits.substr(0, digits.length() - 3)
+	return ("-" if amount < 0 else "") + digits + grouped
+
+
+# --- Building the layout -----------------------------------------------------
+
+func _build() -> void:
+	var root: MarginContainer = MarginContainer.new()
+	root.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side: String in ["left", "right", "top", "bottom"]:
+		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
+	add_child(root)
+
+	# Flow container wraps the right-hand group under the resources on narrow
+	# portrait screens instead of overflowing.
+	var bar: HFlowContainer = HFlowContainer.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar)
+
+	bar.add_child(_build_resource_panel())
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(spacer)
+
+	_right_buttons = HBoxContainer.new()
+	_right_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(_right_buttons)
+	_right_buttons.add_child(_build_level_panel())
+	var menu_button: Button = Button.new()
+	menu_button.text = "Menu"
+	menu_button.pressed.connect(_on_menu_pressed)
+	_right_buttons.add_child(menu_button)
+
+
+func _build_resource_panel() -> PanelContainer:
+	var panel: PanelContainer = _compact_panel()
+	var row: HBoxContainer = HBoxContainer.new()
+	panel.add_child(row)
+	for definition: Dictionary in GameData.get_resource_definitions():
+		row.add_child(_build_resource_chip(definition))
+	return panel
+
+
+func _build_resource_chip(definition: Dictionary) -> HBoxContainer:
+	var chip: HBoxContainer = HBoxContainer.new()
+	chip.tooltip_text = String(definition.get("name", ""))
+	chip.add_child(_build_chip_icon(definition))
+	var amount: Label = Label.new()
+	amount.custom_minimum_size.x = CHIP_AMOUNT_MIN_WIDTH
+	amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	chip.add_child(amount)
+	_amount_labels[String(definition.get("id", ""))] = amount
+	return chip
+
+
+func _build_chip_icon(definition: Dictionary) -> Panel:
+	var icon: Panel = Panel.new()
+	icon.custom_minimum_size = CHIP_ICON_SIZE
+	# Keep the circle round even when the row is taller than the icon.
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var circle: StyleBoxFlat = StyleBoxFlat.new()
+	circle.bg_color = PlaceholderArt.colour_from_definition(definition)
+	circle.set_corner_radius_all(int(CHIP_ICON_SIZE.x / 2.0))
+	icon.add_theme_stylebox_override("panel", circle)
+	var letter: Label = Label.new()
+	letter.text = String(definition.get("icon_text", "?"))
+	letter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	letter.add_theme_font_size_override("font_size", CHIP_ICON_FONT_SIZE)
+	letter.add_theme_color_override("font_color", Color.WHITE)
+	icon.add_child(letter)
+	return icon
+
+
+func _build_level_panel() -> PanelContainer:
+	var panel: PanelContainer = _compact_panel()
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	panel.add_child(column)
+	_level_label = Label.new()
+	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_level_label)
+	_xp_bar = ProgressBar.new()
+	_xp_bar.custom_minimum_size = XP_BAR_SIZE
+	_xp_bar.show_percentage = false
+	_xp_bar.max_value = 1.0
+	_xp_bar.step = 0.0
+	column.add_child(_xp_bar)
+	return panel
+
+
+## A PanelContainer with tighter padding than the default theme panel, so
+## the HUD stays slim.
+func _compact_panel() -> PanelContainer:
+	var panel: PanelContainer = PanelContainer.new()
+	var base_style: StyleBox = panel.get_theme_stylebox("panel")
+	if base_style is StyleBoxFlat:
+		var style: StyleBoxFlat = base_style.duplicate()
+		style.content_margin_left = COMPACT_PANEL_PADDING.x
+		style.content_margin_right = COMPACT_PANEL_PADDING.x
+		style.content_margin_top = COMPACT_PANEL_PADDING.y
+		style.content_margin_bottom = COMPACT_PANEL_PADDING.y
+		panel.add_theme_stylebox_override("panel", style)
+	return panel
+
+
+# --- Updating ----------------------------------------------------------------
+
+func _refresh_all() -> void:
+	for resource_id: Variant in _amount_labels:
+		(_amount_labels[resource_id] as Label).text = format_amount(GameState.get_resource(String(resource_id)))
+	_level_label.text = "Level %d" % GameState.city_level
+	_xp_bar.value = GameState.get_level_progress()
+
+
+func _on_resources_changed(resources: Dictionary) -> void:
+	for resource_id: Variant in _amount_labels:
+		var label: Label = _amount_labels[resource_id]
+		var new_text: String = format_amount(int(resources.get(resource_id, 0)))
+		if label.text != new_text:
+			label.text = new_text
+			_pulse(label)
+
+
+func _on_city_level_changed(level: int) -> void:
+	_level_label.text = "Level %d" % level
+	_pulse(_level_label)
+
+
+func _on_city_xp_changed(_xp: int, level_progress: float) -> void:
+	_xp_bar.value = level_progress
+
+
+func _on_menu_pressed() -> void:
+	SaveManager.save_game()
+	SceneRouter.go_to_main_menu()
+
+
+## Briefly scales a control up and back to draw the eye to a change.
+func _pulse(control: Control) -> void:
+	control.pivot_offset = control.size / 2.0
+	var tween: Tween = control.create_tween()
+	tween.tween_property(control, "scale", Vector2.ONE * PULSE_SCALE, PULSE_SECONDS / 2.0)
+	tween.tween_property(control, "scale", Vector2.ONE, PULSE_SECONDS / 2.0)

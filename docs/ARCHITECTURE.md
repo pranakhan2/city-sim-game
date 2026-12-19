@@ -4,54 +4,173 @@
 ```
 core/            Autoload singletons and shared code (owned by foundation)
   art/           PlaceholderArt factory (procedural meshes/colours)
+  camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
 city/            Grid, placement, building catalogue, city scene
 family/          Family members, needs, movement, AI
 home/            Home interior decorating (later milestone)
 minigames/
-  common/        MinigameBase, MinigameResult, shared widgets
+  common/        MinigameBase, MinigameResult, results panel, pause menu
+  example/       "Tap Rush" template mini-game (not registered)
   match3/ memory/ ...   One folder per mini-game
 ui/              HUD, menus, theme, reusable widgets
-data/            JSON game data (buildings, rewards, needs, unlocks)
-tests/           Headless smoke tests
-tools/           run_tests.sh, screenshot.sh
+  theme/         ThemeBuilder (source) + main_theme.tres (generated)
+data/            JSON game data (buildings, rewards, levels, resources, minigames)
+tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
+tools/           run_tests.sh, screenshot.sh, build_theme.gd
 docs/
 ```
 
-## Autoloads (in `core/`)
+## Autoloads (in `core/`, loaded in this order)
 | Name         | Responsibility |
 |--------------|----------------|
 | `EventBus`   | Global signals only; no state. |
-| `GameState`  | The single source of truth that gets saved: resources, city level/xp, placed buildings, family members, unlock flag. |
-| `Economy`    | `can_afford(cost)`, `spend(cost)`, `grant(reward)`; turns mini-game results into rewards using `data/rewards.json`. |
-| `SaveManager`| Serialises `GameState` to `user://save.json`; autosaves on change (debounced) and on quit. Versioned format. |
-| `GameData`   | Loads and serves the JSON in `data/`. |
-| `SceneRouter`| Switches between city view, mini-games and menus with a fade. |
+| `GameData`   | Loads and serves the JSON in `data/` (read-only). |
+| `GameState`  | The single source of truth that gets saved: resources, city level/xp, placed buildings, family members, unlock flag, per-system sections. |
+| `Economy`    | `can_afford(cost)`, `spend(cost)`, `grant(reward)`; turns mini-game results into rewards using `data/rewards.json`; pays out on `minigame_finished`. |
+| `SaveManager`| Serialises `GameState` to `user://save.json`; loads at startup; autosaves on change (debounced 2 s), on window close and when the app is backgrounded. Versioned format. |
+| `SceneRouter`| Switches between menus, city and mini-games with a fade; remembers where to return after a mini-game; adapts the UI base size to portrait/landscape. |
 
 Costs and rewards are `Dictionary` values keyed by resource id:
-`{"coins": 100, "materials": 5}`. Resource ids: `coins`, `materials`, `supplies`.
+`{"coins": 100, "materials": 5}`. Resource ids: `coins`, `materials`, `supplies`
+(defined in `data/resources.json`). Rewards may also contain the special key
+`"xp"` (`GameData.XP_KEY`), which `Economy.grant` routes to city experience.
 
-## Key signals on EventBus
-- `resources_changed(resources: Dictionary)`
-- `building_placed(building_id: String, cell: Vector2i)` / `building_removed(cell: Vector2i)`
-- `city_level_changed(level: int)`
-- `need_changed(member_id: String, need: String, value: float)`
-- `minigame_requested(minigame_id: String)`
-- `minigame_finished(minigame_id: String, result: MinigameResult)`
+## Public API reference
+Everything other engineers are expected to call. Anything starting with `_`
+is private.
+
+### EventBus signals
+| Signal | Emitted by | Notes |
+|--------|-----------|-------|
+| `resources_changed(resources: Dictionary)` | GameState | Full balance copy. |
+| `city_level_changed(level: int)` | GameState | Only on an actual change (and on load). |
+| `city_xp_changed(xp: int, level_progress: float)` | GameState | `level_progress` 0..1 towards next level. |
+| `purchase_failed(cost: Dictionary)` | Economy | `spend` refused; show "not enough …". |
+| `full_game_unlock_changed(unlocked: bool)` | GameState | |
+| `building_placed(building_id: String, cell: Vector2i)` | GameState.add_building | `cell` = origin cell. |
+| `building_removed(cell: Vector2i)` | GameState.remove_building_at | |
+| `need_changed(member_id: String, need: String, value: float)` | family system | 0..100. |
+| `minigame_requested(minigame_id: String)` | anyone (e.g. a building tap) | SceneRouter opens it. |
+| `minigame_finished(minigame_id: String, result: MinigameResult)` | MinigameBase.finish | Economy grants `result.rewards`. |
+| `state_changed` | GameState mutators | SaveManager debounces into an autosave. |
+| `game_loaded` | GameState | State replaced wholesale (load / new game) - rebuild views. |
+| `game_saved` | SaveManager | |
+
+### GameData (read-only; treat returned containers as read-only)
+- `get_table(table_name) -> Dictionary` - any `data/<name>.json` (cached). Use for new data files, e.g. `get_table("needs")`.
+- `load_json_file(path) -> Dictionary` (static)
+- `get_resource_definitions() -> Array[Dictionary]`, `get_resource_ids() -> Array[String]`, `get_resource_definition(id) -> Dictionary`, `get_starting_resources() -> Dictionary`
+- `get_level_thresholds() -> Array[int]` (cumulative xp per level), `get_max_level() -> int`, `get_free_level_cap() -> int`
+- `get_reward_for_stars(profile_id, stars) -> Dictionary`, `has_reward_profile(id) -> bool`
+- `get_buildings() -> Array[Dictionary]`, `get_building(id) -> Dictionary`, `get_buildings_unlocked_at(level) -> Array[Dictionary]`
+- `get_minigames() -> Array[Dictionary]`, `get_minigame(id) -> Dictionary`, `get_minigame_reward_profile(id) -> String`
+- Constants: `XP_KEY = "xp"`, `DEFAULT_REWARD_PROFILE = "default"`
+
+### GameState
+Fields (read freely, write only via methods): `resources`, `city_xp`,
+`city_level`, `buildings: Array[Dictionary]` (`{"id", "cell": Vector2i, "rotation": int}`),
+`family: Array[Dictionary]` (JSON-friendly, shape owned by `family/`),
+`full_game_unlocked`.
+- `reset_to_new_game()`, `to_save_dict() -> Dictionary`, `load_from_save_dict(data)`
+- `get_resource(id) -> int`; `apply_resource_delta(delta)` (**Economy only**)
+- `add_xp(amount)`, `get_level_progress() -> float`, `get_xp_to_next_level() -> int`
+- `set_full_game_unlocked(unlocked)` - level cap lifts immediately (xp keeps accumulating while capped)
+- `add_building(id, cell, rotation = 0)`, `remove_building_at(cell) -> bool`, `get_building_at(cell) -> Dictionary`
+  (GameState only records; validation - cost, overlap, roads - is the city system's job)
+- `set_family(members: Array[Dictionary])`
+- `get_system_data(key) -> Dictionary`, `set_system_data(key, data)` - saved per-system sections (e.g. `"home"`); prefer this to adding fields
+- `mark_dirty()` - call after mutating `family` etc. in place so it autosaves
+
+### Economy
+- `can_afford(cost) -> bool`, `spend(cost) -> bool` (emits `purchase_failed` on refusal), `grant(reward)`
+- `calculate_reward(profile_id, stars) -> Dictionary`, `calculate_minigame_reward(minigame_id, stars) -> Dictionary`
+
+### SaveManager
+- `save_game() -> bool` (atomic: writes `.tmp` then renames), `load_game() -> bool`, `has_save() -> bool`, `delete_save() -> bool`, `start_new_game()`
+- `save_path` (tests/tools redirect it), `autosave_enabled`, `loaded_existing_save`
+- `SAVE_VERSION`; migrations go in `_migrate()`
+
+### SceneRouter
+- `go_to_scene(path)`, `go_to_main_menu()`, `go_to_city()`, `quit_game()` (saves first)
+- `start_minigame(minigame_id) -> bool` - registry lookup; refuses unknown ids and `requires_full_game` games when locked
+- `open_minigame_scene(scene_path, minigame_id)` - bypasses the registry (prototypes/debug)
+- `return_from_minigame()`, `is_routed_minigame_active() -> bool`, `current_minigame_id`
+- signal `scene_changed(scene_path)`; constants `MAIN_MENU_SCENE`, `CITY_SCENE`
+
+### CameraRig (`core/camera/camera_rig.gd`, `class_name CameraRig`)
+A Node3D whose position is the ground focus point; it creates its own Camera3D.
+Touch: 1-finger pan, pinch zoom, twist rotate. Mouse: left-drag pan (via
+"emulate touch from mouse"), wheel zoom, right/middle-drag rotate + tilt.
+Keys: WASD/arrows pan, Q/E rotate, +/- zoom. Uses `_unhandled_input`, so UI
+presses never move the camera.
+- signal `tapped(screen_position: Vector2)` - press+release without dragging
+- `screen_to_ground(screen_position) -> Vector3` (`Vector3.INF` on miss), `focus_on(world_position, instant = false)`, `get_camera() -> Camera3D`
+- exports: `min_distance`, `max_distance`, `start_distance`, `min/max/start_pitch_degrees`, `start_yaw_degrees`, `pan_limit`, `input_enabled` (disable while dragging a building)
+
+### PlaceholderArt (`core/art/placeholder_art.gd`, static)
+- `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
+- `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground
+- `create_person(body_colour) -> Node3D` - origin at feet
+- `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
+- `get_material(colour)`, `colour_from_definition(def) -> Color`, `footprint_world_size(def) -> Vector2`
+
+### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
+Resource chips, level + xp bar, Menu button; updates itself from EventBus.
+- `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the top-right group
+- `format_amount(amount) -> String` (static, thousands separators)
+
+### UI theme
+`ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
+Theme > Custom), generated from `ui/theme/theme_builder.gd`
+(`godot --headless --path . -s tools/build_theme.gd`). Type variations:
+`HeaderLarge`, `HeaderMedium`, `Caption` (Label) and `AccentButton` (Button).
+Default buttons are ~64 px tall.
+
+Portrait support: the base size is 1280x720; when the window is taller than
+wide, SceneRouter swaps it to 720x1280 so UI keeps its physical size. Lay out
+UI with containers/anchors (the HUD uses an HFlowContainer that wraps).
 
 ## Mini-game contract
 Each mini-game is a self-contained scene `minigames/<id>/<id>.tscn` whose root
-script extends `MinigameBase` (`minigames/common/minigame_base.gd`):
+is a **Control** with a script extending `MinigameBase`
+(`minigames/common/minigame_base.gd`). See `minigames/example/` for a
+complete template.
 
-- Override `_start_game()`; call `finish(score)` when the round ends.
-- Declare star thresholds via `get_star_thresholds() -> Array[int]`.
+- Set the exported `minigame_id` (and optionally `display_title`).
+- Override `_start_game()` to set up a fresh round (called for each round,
+  deferred after `_ready`, so your `_ready` may build nodes first - no `super()` needed).
+- Override `get_star_thresholds() -> Array[int]` - minimum score for 1/2/3 stars, e.g. `[0, 500, 1000]`.
+  Any finished round earns at least 1 star (no failure states).
+- Call `finish(score) -> MinigameResult` when the round ends. It rates the
+  score, looks up the reward (profile from `minigames.json`, else `default`),
+  emits `EventBus.minigame_finished` (Economy pays out), and shows the shared
+  results panel (score, stars, rewards, Continue).
+- Optionally override `_stop_game()` (called on finish and on quit) to stop timers.
+- Also available: `start_round()`, `quit_round()`, `is_round_active`, `last_result`,
+  signals `round_started`, `round_finished(result)`.
+- The base adds a pause button (top-right, also Esc/back and auto-pause on
+  app background) that pauses the tree; your nodes stop automatically.
+- Continue/Quit: when opened via SceneRouter, returns to the previous scene;
+  when run stand-alone (F6), a new round starts.
 - Pure game rules live in a separate plain class (e.g. `match3_board.gd`,
   no nodes) so they can be smoke-tested headlessly.
-- Never touch `GameState` directly; `MinigameBase.finish` builds a
-  `MinigameResult` (score, stars) and `SceneRouter`/`Economy` handle payout.
-- Must be playable stand-alone (run the scene directly) for testing.
+- Never touch `GameState` directly.
 
-Mini-games are registered in `data/minigames.json` (id, title, scene path,
-host building, reward profile, requires_full_game).
+`MinigameResult` (`RefCounted`): `minigame_id`, `score`, `stars`, `rewards`;
+static `stars_for_score(score, thresholds) -> int`.
+
+Mini-games are registered in `data/minigames.json` (id, title, description,
+scene, host_building, reward_profile, requires_full_game); the file contains a
+documented `_example_entry`.
+
+## Data files
+| File | Contents |
+|------|----------|
+| `resources.json` | Resource ids, names, HUD colours/letters, starting purse. |
+| `levels.json` | Cumulative xp per level, `free_level_cap` (3). |
+| `rewards.json` | Reward profiles: 3 grants (1/2/3 stars) each; keys are resource ids + `xp`. |
+| `minigames.json` | Mini-game registry (empty until Milestone 4). |
+| `buildings.json` | Building catalogue: id, name, category, cost, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, colour, height. |
 
 ## City ↔ family contract
 `city/` exposes a `CityMap` API: `get_buildings_serving(need) -> Array`,
@@ -59,5 +178,17 @@ host building, reward profile, requires_full_game).
 `cell_to_world(cell) -> Vector3`. `family/` only uses that API.
 
 ## Save format
-One JSON object with a `version` integer. Systems contribute through
-`GameState`; they never write files themselves.
+One JSON object: `{"version": 1, "saved_at": <unix time>, "state": {...}}`
+where `state` is `GameState.to_save_dict()` (resources, city_xp, buildings
+with `cell` as `[x, y]`, family, full_game_unlocked, systems). Systems
+contribute through `GameState`; they never write files themselves. Missing
+fields load as new-game defaults; a corrupt file is moved to
+`save.corrupt.json` and a fresh game starts.
+
+## Testing and tools
+- `tools/run_tests.sh [filter]` - imports, then runs every `tests/test_*.gd`
+  (`extends TestCase`, methods `test_*`, helpers `assert_true/false/eq`).
+  Each test gets a fresh new game; saves go to a scratch file. Exits non-zero
+  on failure or any script error.
+- `tools/screenshot.sh <res://scene.tscn> <out.png> [WxH] [frames]` - renders
+  under xvfb with software GL. Reads your save, never writes it.
