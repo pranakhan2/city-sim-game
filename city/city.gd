@@ -1,119 +1,213 @@
-## PLACEHOLDER city view for Milestone 1 (Foundation).
+## The city screen: wires the map, view, build mode and UI together.
 ##
-## Proves the shared pieces work together: a ground plane and sample
-## buildings from PlaceholderArt, the CameraRig (pan/zoom/rotate with mouse
-## and touch), the HUD updating from EventBus, and - in debug builds - buttons
-## that grant a reward and open the example mini-game so the
-## economy -> HUD -> save loop can be seen working.
+## Node layout (most created here in code; CameraRig and Hud come from city.tscn):
+## - [CityMap]  ("Map")       grid + rules, mirrors GameState.buildings
+## - [CityView] ("World")     draws ground, buildings, roads, warnings
+## - [BuildController]         build / bulldoze tools and the ghost preview
+## - [BuildMenu], [BuildingInfoCard], [Toast]   UI layers
 ##
-## The city engineer replaces the contents of this script (grid, placement,
-## real buildings from GameState) but should keep the CameraRig and Hud nodes.
+## This script itself only routes: HUD buttons, world taps (to build mode
+## first, otherwise the building info card), the info card's Play button
+## (SceneRouter.start_minigame) and level-up announcements.
+## The family system (Milestone 3) should add its own node here and use
+## [method CityMap.find_in_tree] rather than reaching into these nodes.
 extends Node3D
-
-## Size of the placeholder ground in grid cells.
-const GROUND_CELLS: Vector2i = Vector2i(24, 24)
 
 ## Direction of the sun (pitch, yaw, roll in degrees): low enough for soft
 ## readable shadows, angled so building sides are shaded differently.
 const SUN_ROTATION_DEGREES: Vector3 = Vector3(-55.0, 35.0, 0.0)
 
-## Buildings shown in a row to preview the catalogue.
-const SHOWCASE_BUILDING_IDS: Array[String] = ["house", "cafe", "library", "park", "market", "workshop"]
-
-## Gap in cells between showcased buildings.
-const SHOWCASE_GAP_CELLS: int = 1
-
-## Grid row (z) the showcase sits on.
-const SHOWCASE_ROW: int = -2
-
-## Number of road cells drawn in front of the showcase.
-const ROAD_LENGTH_CELLS: int = 18
-
-## Placeholder family colours, one per person.
-const FAMILY_COLOURS: Array[Color] = [Color(0.3, 0.5, 0.9), Color(0.9, 0.4, 0.5), Color(0.95, 0.75, 0.3)]
-
-## Height of the tap marker and how far it floats above the ground.
-const TAP_MARKER_SIZE: Vector3 = Vector3(1.8, 0.08, 1.8)
-const TAP_MARKER_COLOUR: Color = Color(1.0, 1.0, 1.0)
+## Camera may pan this many cells beyond the district edge.
+const PAN_MARGIN_CELLS: float = 2.0
 
 ## Reward profile the debug button grants (3-star payout).
 const DEBUG_REWARD_PROFILE: String = "debug"
 const DEBUG_REWARD_STARS: int = 3
 
-## Example mini-game the debug button opens.
-const EXAMPLE_MINIGAME_SCENE: String = "res://minigames/example/example_minigame.tscn"
-const EXAMPLE_MINIGAME_ID: String = "example"
+## HUD button labels.
+const BUILD_TEXT: String = "Build"
+const BUILD_DONE_TEXT: String = "Done"
+const DEBUG_REWARD_TEXT: String = "+Reward"
 
-@onready var _world: Node3D = $World
+## Info card text.
+const SERVES_PREFIX: String = "Helps with: "
+const SERVES_NOTHING: String = "Makes the town look lovely."
+const SERVE_ENTRY: String = "%s +%d"
+const WARNING_NO_ROAD: String = "Not connected to a road - it won't open until a road touches it."
+const PLAY_TEXT: String = "Play %s"
+const NOTE_COMING_SOON: String = "A mini-game will open here soon."
+const NOTE_FULL_GAME: String = "This mini-game comes with the full game."
+const NOTE_NEEDS_ROAD: String = "Connect it to a road to play here."
+
+## Level-up announcement ("Level 3! New: Market Hall, Community Hall").
+const LEVEL_UP_TEXT: String = "Level %d!"
+const LEVEL_UP_UNLOCKS_TEXT: String = "Level %d! New: %s"
+
 @onready var _sun: DirectionalLight3D = $Sun
 @onready var _camera_rig: CameraRig = $CameraRig
 @onready var _hud: Hud = $Hud
 
-var _tap_marker: MeshInstance3D
+var _city_map: CityMap
+var _view: CityView
+var _build: BuildController
+var _build_menu: BuildMenu
+var _info_card: BuildingInfoCard
+var _toast: Toast
+var _build_button: Button
+
+## Building whose info card is open ({} if none).
+var _info_building: Dictionary = {}
+
+## Last level seen, to announce only real level-ups with their unlocks.
+var _known_level: int = 1
 
 
 func _ready() -> void:
 	_sun.rotation_degrees = SUN_ROTATION_DEGREES
-	_world.add_child(PlaceholderArt.create_ground(GROUND_CELLS))
-	_build_showcase()
-	_build_family_preview()
-	_build_tap_marker()
+	_create_nodes()
+	_configure_camera()
+	_known_level = GameState.city_level
 	_camera_rig.tapped.connect(_on_world_tapped)
+	EventBus.city_level_changed.connect(_on_city_level_changed)
+	_build_button = _hud.add_action_button(BUILD_TEXT, _on_build_pressed)
+	_build_button.theme_type_variation = &"AccentButton"
 	if OS.is_debug_build():
-		_add_debug_buttons()
+		_hud.add_action_button(DEBUG_REWARD_TEXT, _on_debug_reward_pressed)
 
 
-func _build_showcase() -> void:
-	var x_cell: int = -int(ROAD_LENGTH_CELLS / 2.0)
-	for building_id: String in SHOWCASE_BUILDING_IDS:
-		var definition: Dictionary = GameData.get_building(building_id)
-		var footprint: Array = definition.get("footprint", [1, 1])
-		var building: Node3D = PlaceholderArt.create_building(building_id)
-		var centre_offset: Vector2 = Vector2(float(footprint[0]), float(footprint[1])) / 2.0
-		# Buildings sit behind the road row, their front edge touching it.
-		building.position = Vector3(x_cell + centre_offset.x, 0.0, SHOWCASE_ROW - centre_offset.y) * PlaceholderArt.CELL_SIZE
-		_world.add_child(building)
-		x_cell += int(footprint[0]) + SHOWCASE_GAP_CELLS
-	for road_index: int in ROAD_LENGTH_CELLS:
-		var road: Node3D = PlaceholderArt.create_building("road")
-		road.position = Vector3(-ROAD_LENGTH_CELLS / 2.0 + road_index + 0.5, 0.0, SHOWCASE_ROW + 0.5) * PlaceholderArt.CELL_SIZE
-		_world.add_child(road)
+func _create_nodes() -> void:
+	_city_map = CityMap.new()
+	_city_map.name = "Map"
+	add_child(_city_map)
+
+	_view = CityView.new()
+	_view.name = "World"
+	add_child(_view)
+	_view.setup(_city_map)
+
+	_toast = Toast.new()
+	_toast.name = "Toast"
+	add_child(_toast)
+
+	_build_menu = BuildMenu.new()
+	_build_menu.name = "BuildMenu"
+	add_child(_build_menu)
+	_build_menu.setup(_city_map)
+
+	_info_card = BuildingInfoCard.new()
+	_info_card.name = "BuildingInfoCard"
+	add_child(_info_card)
+	_info_card.play_pressed.connect(_on_play_pressed)
+	_info_card.closed.connect(func() -> void: _info_building = {})
+
+	# Added last so it sees pointer input before the CameraRig (unhandled
+	# input runs from the last node backwards) and can claim ghost drags.
+	_build = BuildController.new()
+	_build.name = "BuildController"
+	add_child(_build)
+	_build.setup(_city_map, _camera_rig, _build_menu, _toast)
+	_build.mode_changed.connect(_on_build_mode_changed)
+	_build.moving_building_changed.connect(_view.set_hidden_origin)
 
 
-func _build_family_preview() -> void:
-	for index: int in FAMILY_COLOURS.size():
-		var person: Node3D = PlaceholderArt.create_person(FAMILY_COLOURS[index])
-		person.position = Vector3(index - 1.0, 0.0, SHOWCASE_ROW + 1.5) * PlaceholderArt.CELL_SIZE
-		_world.add_child(person)
+func _configure_camera() -> void:
+	var half_extent: Vector2 = (Vector2(_city_map.get_district_size()) / 2.0 + Vector2.ONE * PAN_MARGIN_CELLS) * PlaceholderArt.CELL_SIZE
+	_camera_rig.pan_limit = half_extent
+	var home: Dictionary = _city_map.get_family_home()
+	if not home.is_empty():
+		_camera_rig.focus_on(_city_map.get_building_world_centre(home), true)
 
 
-func _build_tap_marker() -> void:
-	_tap_marker = PlaceholderArt.create_box(TAP_MARKER_SIZE, TAP_MARKER_COLOUR)
-	_tap_marker.visible = false
-	_world.add_child(_tap_marker)
+# --- Taps and the info card --------------------------------------------------------
 
-
-## Shows a marker on the tapped cell - demonstrates CameraRig.tapped and
-## screen_to_ground for the city engineer.
 func _on_world_tapped(screen_position: Vector2) -> void:
+	if _build.handle_tap(screen_position):
+		return
 	var point: Vector3 = _camera_rig.screen_to_ground(screen_position)
 	if point == Vector3.INF:
 		return
-	var cell: Vector2i = Vector2i(floori(point.x / PlaceholderArt.CELL_SIZE), floori(point.z / PlaceholderArt.CELL_SIZE))
-	_tap_marker.position = Vector3(cell.x + 0.5, TAP_MARKER_SIZE.y / 2.0, cell.y + 0.5) * Vector3(PlaceholderArt.CELL_SIZE, 1.0, PlaceholderArt.CELL_SIZE)
-	_tap_marker.visible = true
+	var building: Dictionary = _city_map.get_building_at(_city_map.world_to_cell(point))
+	if building.is_empty() or _city_map.get_grid().is_road_building(building["id"]):
+		_info_card.close()
+		return
+	_show_info_card(building)
 
 
-# --- Temporary debug tools (debug builds only) ------------------------------
+func _show_info_card(building: Dictionary) -> void:
+	_info_building = building
+	var definition: Dictionary = _city_map.get_definition(building)
+	var connected: bool = _city_map.is_connected_to_road(building)
+	var play_text: String = ""
+	var play_enabled: bool = false
+	var note: String = ""
+	var minigame_id: String = String(definition.get("hosted_minigame", ""))
+	if not minigame_id.is_empty():
+		var minigame: Dictionary = GameData.get_minigame(minigame_id)
+		if minigame.is_empty():
+			note = NOTE_COMING_SOON
+		else:
+			play_text = PLAY_TEXT % String(minigame.get("title", minigame_id))
+			var locked: bool = bool(minigame.get("requires_full_game", false)) and not GameState.full_game_unlocked
+			play_enabled = connected and not locked
+			if locked:
+				note = NOTE_FULL_GAME
+			elif not connected:
+				note = NOTE_NEEDS_ROAD
+	_info_card.show_info(
+		String(definition.get("name", building["id"])),
+		_describe_serves(definition.get("serves", {})),
+		"" if connected else WARNING_NO_ROAD,
+		note, play_text, play_enabled)
 
-func _add_debug_buttons() -> void:
-	_hud.add_action_button("+Reward", _on_debug_reward_pressed)
-	_hud.add_action_button("Play", _on_debug_minigame_pressed)
+
+## "Helps with: Hunger +40, Social +15" (needs in data order).
+static func _describe_serves(serves: Dictionary) -> String:
+	if serves.is_empty():
+		return SERVES_NOTHING
+	var parts: PackedStringArray = []
+	for need: Variant in serves:
+		parts.append(SERVE_ENTRY % [String(need).capitalize(), int(serves[need])])
+	return SERVES_PREFIX + ", ".join(parts)
+
+
+func _on_play_pressed() -> void:
+	if _info_building.is_empty():
+		return
+	var minigame_id: String = String(_city_map.get_definition(_info_building).get("hosted_minigame", ""))
+	SaveManager.save_game()
+	if SceneRouter.start_minigame(minigame_id):
+		_info_card.close()
+
+
+# --- Build mode --------------------------------------------------------------------
+
+func _on_build_pressed() -> void:
+	if _build.is_active():
+		_build.close()
+	else:
+		_build.open_catalogue()
+
+
+func _on_build_mode_changed(active: bool) -> void:
+	_build_button.text = BUILD_DONE_TEXT if active else BUILD_TEXT
+	if active:
+		_info_card.close()
+
+
+# --- Progress ----------------------------------------------------------------------
+
+func _on_city_level_changed(level: int) -> void:
+	if level <= _known_level:
+		_known_level = level
+		return
+	var names: PackedStringArray = []
+	for definition: Dictionary in GameData.get_buildings():
+		var unlock_level: int = int(definition.get("unlock_level", 1))
+		if unlock_level > _known_level and unlock_level <= level and bool(definition.get("buildable", true)):
+			names.append(String(definition.get("name", "")))
+	_known_level = level
+	_toast.show_message(LEVEL_UP_UNLOCKS_TEXT % [level, ", ".join(names)] if not names.is_empty() else LEVEL_UP_TEXT % level)
 
 
 func _on_debug_reward_pressed() -> void:
 	Economy.grant(Economy.calculate_reward(DEBUG_REWARD_PROFILE, DEBUG_REWARD_STARS))
-
-
-func _on_debug_minigame_pressed() -> void:
-	SceneRouter.open_minigame_scene(EXAMPLE_MINIGAME_SCENE, EXAMPLE_MINIGAME_ID)

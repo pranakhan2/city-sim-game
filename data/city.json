@@ -1,0 +1,21 @@
+{
+	"_comment": "City builder tuning. district_size: [width, depth] of the buildable grid in cells. refund_ratio: share of a building's cost returned when it is bulldozed (rounded down). categories: catalogue tabs in display order; 'id' matches a building's 'category' in buildings.json. family_home_building: building id of the family's house (pre-placed, cannot be bulldozed). starting_layout: placed for free when a brand-new city first opens; cells are building origins (top-left cell of the footprint), rotation is 90-degree turns (0 = door faces +z / down the screen at the default camera).",
+	"district_size": [24, 24],
+	"refund_ratio": 0.5,
+	"family_home_building": "house",
+	"categories": [
+		{ "id": "road", "label": "Roads" },
+		{ "id": "home", "label": "Homes" },
+		{ "id": "shop", "label": "Shops" },
+		{ "id": "fun", "label": "Fun" },
+		{ "id": "decor", "label": "Decor" }
+	],
+	"starting_layout": {
+		"roads": { "from": [7, 13], "to": [16, 13] },
+		"buildings": [
+			{ "id": "house", "cell": [10, 11], "rotation": 0 },
+			{ "id": "tree", "cell": [9, 11], "rotation": 0 },
+			{ "id": "tree", "cell": [12, 12], "rotation": 0 }
+		]
+	}
+}

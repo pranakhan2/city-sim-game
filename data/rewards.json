@@ -10,16 +10,16 @@
 		},
 		"coins_focus": {
 			"stars": [
-				{ "coins": 50, "xp": 10 },
-				{ "coins": 100, "xp": 20 },
-				{ "coins": 170, "xp": 35 }
+				{ "coins": 50, "materials": 2, "xp": 10 },
+				{ "coins": 100, "materials": 4, "xp": 20 },
+				{ "coins": 170, "materials": 7, "xp": 35 }
 			]
 		},
 		"supplies_focus": {
 			"stars": [
-				{ "coins": 20, "supplies": 5, "xp": 10 },
-				{ "coins": 40, "supplies": 10, "xp": 20 },
-				{ "coins": 70, "supplies": 18, "xp": 35 }
+				{ "coins": 20, "supplies": 5, "materials": 2, "xp": 10 },
+				{ "coins": 40, "supplies": 10, "materials": 4, "xp": 20 },
+				{ "coins": 70, "supplies": 18, "materials": 7, "xp": 35 }
 			]
 		},
 		"materials_focus": {

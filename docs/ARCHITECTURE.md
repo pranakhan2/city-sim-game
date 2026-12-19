@@ -5,7 +5,7 @@
 core/            Autoload singletons and shared code (owned by foundation)
   art/           PlaceholderArt factory (procedural meshes/colours)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
-city/            Grid, placement, building catalogue, city scene
+city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController
 family/          Family members, needs, movement, AI
 home/            Home interior decorating (later milestone)
 minigames/
@@ -14,6 +14,10 @@ minigames/
   match3/ memory/ ...   One folder per mini-game
 ui/              HUD, menus, theme, reusable widgets
   theme/         ThemeBuilder (source) + main_theme.tres (generated)
+  build/         BuildMenu (catalogue, placement and bulldoze bars)
+  building_info/ BuildingInfoCard (tap a building)
+  toast/         Toast (brief messages)
+  widgets/       CostRow, LockIcon
 data/            JSON game data (buildings, rewards, levels, resources, minigames)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
 tools/           run_tests.sh, screenshot.sh, build_theme.gd
@@ -109,10 +113,56 @@ presses never move the camera.
 
 ### PlaceholderArt (`core/art/placeholder_art.gd`, static)
 - `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
-- `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground
+- `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground, front (door) facing +z; the definition's `style` picks the look (`block`, `house`, `shop`, `park`, `plaza`, `tree`, `bench`, `flowers`, `fountain`, `road`)
+- `create_road_piece(connections: int) -> Node3D` - one road cell; `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
+- `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working
+- `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
 - `create_person(body_colour) -> Node3D` - origin at feet
 - `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
 - `get_material(colour)`, `colour_from_definition(def) -> Color`, `footprint_world_size(def) -> Vector2`
+
+### CityMap (`city/city_map.gd`, `class_name CityMap`, node "Map" in the city scene)
+The city's public API. Find it with `CityMap.find_in_tree(get_tree())` (group
+`"city_map"`); it only exists while the city scene is open. It mirrors
+`GameState.buildings` (rebuilds on `game_loaded`) and writes every change back
+through GameState, so the city is saved automatically. Pure grid logic lives
+in `CityGrid` (`city/city_grid.gd`, node-free, smoke-tested).
+
+Building records: `{"id": String, "cell": Vector2i, "rotation": int}` -
+`cell` is the origin (top-left = smallest x/y cell of the rotated footprint),
+`rotation` is quarter turns 0-3. A `[w, d]` footprint has its door on the +y
+(world +z) side at rotation 0; each turn swaps w/d and turns the door
+south -> east -> north -> west. Grid cells run (0,0)..(size-1); +x = world +x,
++y = world +z; the district is centred on the world origin.
+Treat returned records as read-only.
+
+- signal `map_changed` - after any place / move / remove / reload (re-path walkers here)
+- Geometry: `get_district_size() -> Vector2i`, `cell_to_world(cell) -> Vector3` (cell centre, y = 0), `world_to_cell(world) -> Vector2i`, `get_building_world_centre(building) -> Vector3`, `get_building_door_world(building) -> Vector3`, `is_in_bounds(cell)`, `is_cell_free(cell)`, `is_road(cell)`
+- Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`, `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
+- Rules: `can_place(building_id, cell, rotation = 0) -> CityGrid.PlacementCheck` (`.ok`, `.reason`; checks bounds, overlap, buildable, unlock level, cost - a missing road is allowed, it just shows a warning), `place(building_id, cell, rotation = 0) -> bool` (spends via Economy, grants `build_xp`), `can_move(origin, new_cell, new_rotation)`, `move_building(origin, new_cell, new_rotation) -> bool` (free), `get_remove_refusal(building) -> String` (`""` = removable), `get_refund(building) -> Dictionary`, `remove(cell) -> bool` (refund = cost x `refund_ratio`)
+- Catalogue: `is_unlocked(id)`, `get_unlock_level(id)`, `is_buildable(id)`, `get_cost(id)`, `get_categories() -> Array[Dictionary]`, `get_catalogue(category) -> Array[Dictionary]`
+- `get_grid() -> CityGrid` for read-only queries (e.g. `get_road_neighbour_mask`, `get_footprint_cells`, `get_door_position`)
+
+Typical family use:
+```gdscript
+var map: CityMap = CityMap.find_in_tree(get_tree())
+var home: Dictionary = map.get_family_home()
+var targets: Array = map.get_buildings_serving("hunger")
+var route: Array[Vector2i] = map.find_path(
+    map.get_building_entrance_cell(home), map.get_building_entrance_cell(targets[0]))
+# walk: map.get_building_door_world(home) -> cell_to_world(each cell) -> door of target
+```
+
+### City scene internals (`city/`, not for other systems)
+`city.gd` wires the nodes and routes taps (build mode first, else the
+building info card); `CityView` draws from CityMap; `BuildController` runs the
+catalogue / placement ghost / road painting / bulldoze-move tools and drives
+`BuildMenu`. A new city gets `starting_layout` from `data/city.json` once
+(flag `starting_layout_placed` in `GameState.get_system_data("city")`).
+Input: pressing on the ghost is claimed by BuildController (it is added after
+CameraRig, so its `_unhandled_input` runs first); everything else reaches
+CameraRig. Only `InputEventScreenTouch/Drag` drive world taps, so a touch is
+never handled twice (the emulated mouse copy is ignored).
 
 ### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
 Resource chips, level + xp bar, Menu button; updates itself from EventBus.
@@ -170,12 +220,14 @@ documented `_example_entry`.
 | `levels.json` | Cumulative xp per level, `free_level_cap` (3). |
 | `rewards.json` | Reward profiles: 3 grants (1/2/3 stars) each; keys are resource ids + `xp`. |
 | `minigames.json` | Mini-game registry (empty until Milestone 4). |
-| `buildings.json` | Building catalogue: id, name, category, cost, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, colour, height. |
+| `buildings.json` | Building catalogue: id, name, category (catalogue tab), cost, build_xp, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, optional buildable / removable, style, colour, height. |
+| `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
 
 ## City ↔ family contract
-`city/` exposes a `CityMap` API: `get_buildings_serving(need) -> Array`,
-`find_path(from_cell, to_cell) -> Array[Vector2i]` (along roads),
-`cell_to_world(cell) -> Vector3`. `family/` only uses that API.
+`family/` only uses the `CityMap` API above (notably `get_family_home`,
+`get_buildings_serving`, `get_building_entrance_cell`, `find_path`,
+`cell_to_world`, `get_building_door_world`, signal `map_changed`). It adds its
+own node to the city scene rather than reaching into city nodes.
 
 ## Save format
 One JSON object: `{"version": 1, "saved_at": <unix time>, "state": {...}}`

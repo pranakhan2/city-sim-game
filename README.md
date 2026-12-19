@@ -15,10 +15,12 @@ Design: [docs/DESIGN.md](docs/DESIGN.md) · Architecture and APIs:
 [CLAUDE.md](CLAUDE.md)
 
 ## Status
-Milestone 1 (Foundation): core systems, save/load, economy, placeholder city
-view with camera controls, HUD, main menu, shared mini-game framework and an
-example mini-game. Debug builds show **+Reward** and **Play** buttons in the
-city HUD to exercise the economy and mini-game loop.
+Milestone 1 (Foundation): core systems, save/load, economy, camera, HUD, main
+menu, shared mini-game framework.
+Milestone 2 (City builder): grid city with roads, 20 buildings over levels
+1-8, build catalogue with placement ghost, road painting, bulldoze/move,
+building info cards that launch hosted mini-games. Debug builds show a
+**+Reward** button in the city HUD.
 
 ## Running
 ```sh
@@ -30,6 +32,10 @@ Run any scene on its own (e.g. a mini-game) with
 
 Controls in the city: drag to pan, pinch / mouse wheel / `+` `-` to zoom,
 two-finger twist / right-drag / `Q` `E` to rotate, `WASD` or arrows to pan.
+Tap a building for its info card. **Build** opens the catalogue: pick a
+building, tap where it goes, then tap it again (or press Place). Drag from
+the road ghost to draw a line of road. `R` rotates, `Enter` places, `Esc`
+backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
 
 ## Testing
 ```sh
@@ -53,13 +59,13 @@ Uses `xvfb-run` and software OpenGL, so it works on a headless machine.
 core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManager, SceneRouter
   art/             PlaceholderArt - procedural placeholder meshes (swap for real art later)
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch
-city/              City view (currently a placeholder scene)
+city/              City scene: grid rules, CityMap API, view, build tools
 family/            Family members and needs (Milestone 3)
 home/              Home interior (Milestone 5)
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
-ui/                Theme, HUD, main menu
-data/              Tunable JSON data: resources, levels, rewards, buildings, minigames
+ui/                Theme, HUD, main menu, build menu, info card, toast, widgets
+data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames
 tests/             Smoke tests + tiny test framework
 tools/             run_tests.sh, screenshot.sh, build_theme.gd
 docs/              Design and architecture

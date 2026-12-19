@@ -23,9 +23,8 @@ light_energy = 0.75
 shadow_enabled = true
 directional_shadow_max_distance = 120.0
 
-[node name="World" type="Node3D" parent="."]
-
 [node name="CameraRig" type="Node3D" parent="."]
 script = ExtResource("2_rig")
+start_distance = 18.0
 
 [node name="Hud" parent="." instance=ExtResource("3_hud")]
