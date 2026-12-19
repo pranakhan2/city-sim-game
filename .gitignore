@@ -1,8 +1,7 @@
 # Godot editor cache and generated files
 .godot/
 *.translation
-export_presets.cfg
 # Build output
-build/
+/build/
 # Test / tool screenshots
 screenshots/
