@@ -27,6 +27,33 @@
 			"host_building": "library",
 			"reward_profile": "coins_focus",
 			"requires_full_game": false
+		},
+		{
+			"id": "blocks",
+			"title": "Foundation Fit",
+			"description": "Drag bricks, timber and tiles onto the foundation. Fill rows and columns to clear them!",
+			"scene": "res://minigames/blocks/blocks.tscn",
+			"host_building": "builders_yard",
+			"reward_profile": "materials_focus",
+			"requires_full_game": true
+		},
+		{
+			"id": "sorting",
+			"title": "Market Sort",
+			"description": "Sort fresh produce from the conveyor into the right crates and bin anything spoiled. It gets busier as you go!",
+			"scene": "res://minigames/sorting/sorting.tscn",
+			"host_building": "market",
+			"reward_profile": "supplies_focus",
+			"requires_full_game": true
+		},
+		{
+			"id": "merge",
+			"title": "Tinker Bench",
+			"description": "Drag matching parts together to craft better ones, and fill workshop orders before the customers lose patience!",
+			"scene": "res://minigames/merge/merge.tscn",
+			"host_building": "workshop",
+			"reward_profile": "materials_focus",
+			"requires_full_game": true
 		}
 	]
 }
