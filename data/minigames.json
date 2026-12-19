@@ -9,5 +9,24 @@
 		"reward_profile": "supplies_focus",
 		"requires_full_game": false
 	},
-	"minigames": []
+	"minigames": [
+		{
+			"id": "match3",
+			"title": "Café Match",
+			"description": "Swap treats to line up three or more. Bigger matches bake special treats!",
+			"scene": "res://minigames/match3/match3.tscn",
+			"host_building": "cafe",
+			"reward_profile": "supplies_focus",
+			"requires_full_game": false
+		},
+		{
+			"id": "memory",
+			"title": "Library Memory",
+			"description": "Turn over cards and find the matching pairs before time runs out.",
+			"scene": "res://minigames/memory/memory.tscn",
+			"host_building": "library",
+			"reward_profile": "coins_focus",
+			"requires_full_game": false
+		}
+	]
 }
