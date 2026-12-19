@@ -9,8 +9,12 @@
 ##
 ## This script itself only routes: HUD buttons, world taps (to build mode
 ## first, then the family - members and "Send to" - otherwise the building
-## info card), the info card's Play button (SceneRouter.start_minigame) and
-## level-up announcements. The family only uses public APIs (CityMap,
+## info card), the info card's Play button (SceneRouter.start_minigame),
+## its "Enter home" button on the family house (SceneRouter.go_to_home),
+## its list of who is inside (each name opens the member card) and
+## level-up announcements. It also keeps whatever a bottom panel is about
+## (ghost, selected building, tapped member) visible above that panel by
+## giving the camera a bottom inset ([member CameraRig.bottom_inset]). The family only uses public APIs (CityMap,
 ## CameraRig, Hud, Toast); this script keeps its cards and the building
 ## info card from showing at the same time.
 extends Node3D
@@ -40,7 +44,9 @@ const PLAY_TEXT: String = "Play %s"
 const NOTE_COMING_SOON: String = "A mini-game will open here soon."
 const NOTE_FULL_GAME: String = "This mini-game comes with the full game."
 const NOTE_NEEDS_ROAD: String = "Connect it to a road to play here."
-const VISITORS_PREFIX: String = "Inside now: "
+
+## Context key the home interior reads (see home/home.gd).
+const HOME_CONTEXT_PRESENT: String = "present_member_ids"
 
 ## Level-up announcement ("Level 3! New: Market Hall, Community Hall").
 const LEVEL_UP_TEXT: String = "Level %d!"
@@ -65,12 +71,18 @@ var _info_building: Dictionary = {}
 ## Last level seen, to announce only real level-ups with their unlocks.
 var _known_level: int = 1
 
+## Bottom panel height last given to the camera, and what the open panel
+## was about last frame, to react only when they change.
+var _applied_inset: float = 0.0
+var _attention_subject: String = ""
+
 
 func _ready() -> void:
 	_sun.rotation_degrees = SUN_ROTATION_DEGREES
 	_create_nodes()
 	_configure_camera()
 	_known_level = GameState.city_level
+	GameSettings.apply_to_camera(_camera_rig)
 	_camera_rig.tapped.connect(_on_world_tapped)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
 	_build_button = _hud.add_action_button(BUILD_TEXT, _on_build_pressed)
@@ -102,6 +114,8 @@ func _create_nodes() -> void:
 	_info_card.name = "BuildingInfoCard"
 	add_child(_info_card)
 	_info_card.play_pressed.connect(_on_play_pressed)
+	_info_card.home_pressed.connect(_on_enter_home_pressed)
+	_info_card.visitor_pressed.connect(_on_visitor_pressed)
 	_info_card.closed.connect(func() -> void: _info_building = {})
 
 	_family = FamilyController.new()
@@ -167,15 +181,14 @@ func _show_info_card(building: Dictionary) -> void:
 				note = NOTE_FULL_GAME
 			elif not connected:
 				note = NOTE_NEEDS_ROAD
-	var details: String = _describe_serves(definition.get("serves", {}))
-	var visitors: PackedStringArray = _family.get_visitor_names(building)
-	if not visitors.is_empty():
-		details += "\n" + VISITORS_PREFIX + ", ".join(visitors)
+	var details: String = _describe_serves(_city_map.get_serves(building))
 	_info_card.show_info(
 		String(definition.get("name", building["id"])),
 		details,
 		"" if connected else WARNING_NO_ROAD,
 		note, play_text, play_enabled)
+	_info_card.set_home_button_visible(_is_family_home(building))
+	_info_card.set_visitors(_family.get_visitors(building))
 
 
 ## "Helps with: Hunger +40, Social +15" (needs in data order).
@@ -192,6 +205,24 @@ static func _describe_serves(serves: Dictionary) -> String:
 func _on_visitors_changed() -> void:
 	if not _info_building.is_empty() and _info_card.visible:
 		_show_info_card(_info_building)
+
+
+func _is_family_home(building: Dictionary) -> bool:
+	var home: Dictionary = _city_map.get_family_home()
+	return not home.is_empty() and home["id"] == building.get("id") and home["cell"] == building.get("cell")
+
+
+## Opens the home interior; the members at home now appear inside.
+func _on_enter_home_pressed() -> void:
+	var present: PackedStringArray = _family.get_member_ids_at_home()
+	_family.save_now()
+	SaveManager.save_game()
+	SceneRouter.go_to_home({HOME_CONTEXT_PRESENT: present})
+
+
+func _on_visitor_pressed(member_id: String) -> void:
+	_info_card.close()
+	_family.open_member_card(member_id)
 
 
 func _on_play_pressed() -> void:
@@ -217,6 +248,45 @@ func _on_build_mode_changed(active: bool) -> void:
 	_family.set_build_mode(active)
 	if active:
 		_info_card.close()
+
+
+# --- Keeping things visible above bottom panels ------------------------------------
+
+func _process(_delta: float) -> void:
+	var inset: float = maxf(maxf(_build_menu.get_covered_height(), _info_card.get_covered_height()), _family.get_covered_height())
+	var subject: String = _current_attention_subject()
+	# The HUD covers the top; centre things in the space between it and the panel.
+	_camera_rig.top_inset = _hud.get_bottom_edge()
+	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
+	if inset_changed:
+		_applied_inset = inset
+		_camera_rig.bottom_inset = inset
+	# Only nudge the camera when a panel opens/resizes or starts being about
+	# something else - never while the player pans or drags the ghost about.
+	if not subject.is_empty() and (inset_changed or subject != _attention_subject):
+		_camera_rig.keep_in_view(_current_attention_point(), _hud.get_bottom_edge())
+	_attention_subject = subject
+
+
+## A key naming what the open bottom panel is about ("" if nothing), so a
+## change of subject can be told from the subject merely moving.
+func _current_attention_subject() -> String:
+	if _build.is_active():
+		var build_subject: String = _build.get_focus_subject()
+		return "build_" + build_subject if not build_subject.is_empty() else ""
+	if not _info_building.is_empty() and _info_card.visible:
+		return "building_" + str(_info_building["cell"])
+	var member_id: String = _family.get_card_member_id()
+	return "member_" + member_id if not member_id.is_empty() else ""
+
+
+## The world point for [method _current_attention_subject] (INF if none).
+func _current_attention_point() -> Vector3:
+	if _build.is_active():
+		return _build.get_focus_point()
+	if not _info_building.is_empty() and _info_card.visible:
+		return _city_map.get_building_world_centre(_info_building)
+	return _family.get_focus_point()
 
 
 # --- Progress ----------------------------------------------------------------------

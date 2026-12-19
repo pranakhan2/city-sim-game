@@ -87,6 +87,14 @@ func close() -> void:
 		closed.emit()
 
 
+## Height in pixels the panel covers at the bottom of the screen (0 when
+## hidden), so the camera can keep what it is about visible above it.
+func get_covered_height() -> float:
+	if not visible:
+		return 0.0
+	return maxf(0.0, _panel.get_viewport_rect().size.y - _panel.get_global_rect().position.y)
+
+
 func _member_row(member: Dictionary) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	var dot: Panel = Panel.new()

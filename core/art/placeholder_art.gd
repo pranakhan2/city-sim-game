@@ -215,6 +215,22 @@ static func create_building_from_definition(definition: Dictionary) -> Node3D:
 	return root
 
 
+## A placeholder furniture piece for [param definition] (a
+## data/furniture.json entry; its "style" picks the look - bed, sofa,
+## fridge, screen, lamp, rug, plant...). Footprint cells are
+## [param cell_size] world units. Origin at the footprint centre on the
+## floor; the front faces +z. Built by [PlaceholderFurniture].
+static func create_furniture(definition: Dictionary, cell_size: float) -> Node3D:
+	return PlaceholderFurniture.create(definition, cell_size)
+
+
+## The shell of a home interior: a board floor of [param cells] cells
+## (centred on the origin, top at y = 0) and walls [param wall_height]
+## tall along the north (-z) and west (-x) edges. See [PlaceholderFurniture].
+static func create_room(cells: Vector2i, cell_size: float, wall_height: float) -> Node3D:
+	return PlaceholderFurniture.create_room(cells, cell_size, wall_height)
+
+
 ## A one-cell road piece that visually joins the neighbours in
 ## [param connections], a bit mask using [constant CityGrid.ROAD_NORTH] (-z),
 ## ROAD_EAST (+x), ROAD_SOUTH (+z) and ROAD_WEST (-x). Lane markings run

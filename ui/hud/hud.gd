@@ -2,6 +2,7 @@
 ##
 ## Shows a chip per resource (coins / materials / supplies, from
 ## data/resources.json), the city level with an xp bar, and a Menu button.
+## Keeps clear of phone notches / system bars ([SafeArea]).
 ## It never reads other systems' nodes: it listens to EventBus and reads
 ## GameState only to draw its initial values.
 ##
@@ -42,11 +43,14 @@ var _level_label: Label
 var _xp_bar: ProgressBar
 var _right_buttons: HBoxContainer
 var _resource_row: HBoxContainer
+var _root: MarginContainer
 
 
 func _ready() -> void:
 	layer = HUD_LAYER
 	_build()
+	_apply_safe_area()
+	get_viewport().size_changed.connect(_apply_safe_area)
 	_refresh_all()
 	EventBus.resources_changed.connect(_on_resources_changed)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
@@ -71,6 +75,12 @@ func add_status_control(control: Control) -> void:
 	_resource_row.add_child(control)
 
 
+## Y coordinate (pixels) of the bottom of the HUD bar, so screens can
+## place panels just below it (it wraps onto two rows in portrait).
+func get_bottom_edge() -> float:
+	return _root.get_global_rect().end.y
+
+
 ## Formats a number with thousands separators, e.g. 12500 -> "12,500".
 static func format_amount(amount: int) -> String:
 	var digits: String = str(absi(amount))
@@ -90,6 +100,7 @@ func _build() -> void:
 	for side: String in ["left", "right", "top", "bottom"]:
 		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
 	add_child(root)
+	_root = root
 
 	# Flow container wraps the right-hand group under the resources on narrow
 	# portrait screens instead of overflowing.
@@ -185,6 +196,13 @@ func _compact_panel() -> PanelContainer:
 		style.content_margin_bottom = COMPACT_PANEL_PADDING.y
 		panel.add_theme_stylebox_override("panel", style)
 	return panel
+
+
+## Keeps the bar clear of notches, rounded corners and system bars.
+func _apply_safe_area() -> void:
+	var insets: Dictionary = SafeArea.get_insets(get_viewport())
+	for side: String in ["left", "right", "top"]:
+		_root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN + roundi(float(insets[side])))
 
 
 # --- Updating ----------------------------------------------------------------

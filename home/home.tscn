@@ -1,0 +1,37 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://home/home.gd" id="1_home"]
+[ext_resource type="Script" path="res://core/camera/camera_rig.gd" id="2_rig"]
+[ext_resource type="PackedScene" path="res://ui/hud/hud.tscn" id="3_hud"]
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 1
+background_color = Color(0.32, 0.3, 0.36, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.92, 0.9, 0.95, 1)
+ambient_light_energy = 0.35
+tonemap_mode = 0
+
+[node name="Home" type="Node3D"]
+script = ExtResource("1_home")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_energy = 0.6
+shadow_enabled = true
+directional_shadow_max_distance = 40.0
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_rig")
+min_distance = 5.0
+max_distance = 15.0
+min_pitch_degrees = 35.0
+max_pitch_degrees = 65.0
+start_pitch_degrees = 48.0
+start_yaw_degrees = 40.0
+pan_limit = Vector2(5, 4)
+rotate_enabled = false
+
+[node name="Hud" parent="." instance=ExtResource("3_hud")]

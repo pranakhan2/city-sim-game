@@ -139,7 +139,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Handles a world tap (city.gd calls this after build mode). Returns true
 ## if the family used it: choosing a building for "Send to", or tapping a
-## member (opens their card).
+## member (opens their card). Members inside a building are not tap
+## targets: a tap there opens the building's card, which lists them.
 func handle_tap(screen_position: Vector2) -> bool:
 	if _build_mode:
 		return false
@@ -191,11 +192,57 @@ func set_build_mode(active: bool) -> void:
 ## Names of members currently inside [param building] (for its info card).
 func get_visitor_names(building: Dictionary) -> PackedStringArray:
 	var names: PackedStringArray = []
+	for visitor: Dictionary in get_visitors(building):
+		names.append(String(visitor["name"]))
+	return names
+
+
+## Members currently inside [param building]: [code][{"id", "name", "colour"}][/code]
+## in family order (the info card makes each one a button to their card).
+func get_visitors(building: Dictionary) -> Array[Dictionary]:
+	var visitors: Array[Dictionary] = []
 	for member: FamilyMember in _members:
 		var visited: Dictionary = (_actors[member.id] as MemberActor).get_visited_building()
 		if not visited.is_empty() and visited["cell"] == building.get("cell") and visited["id"] == building.get("id"):
-			names.append(member.display_name)
-	return names
+			visitors.append({"id": member.id, "name": member.display_name, "colour": member.colour})
+	return visitors
+
+
+## Ids of members at the family house right now (at the door or inside),
+## in family order - the home interior shows them.
+func get_member_ids_at_home() -> PackedStringArray:
+	var ids: PackedStringArray = []
+	for member: FamilyMember in _members:
+		if (_actors[member.id] as MemberActor).is_at_home():
+			ids.append(member.id)
+	return ids
+
+
+## Writes every member's needs to GameState now (e.g. just before leaving
+## the city scene); normally this happens on its own.
+func save_now() -> void:
+	_save_members()
+
+
+## Height in pixels the open member card / family panel covers at the
+## bottom of the screen (0 when none is open), so the city can keep the
+## camera's focus above it.
+func get_covered_height() -> float:
+	return maxf(_card.get_covered_height(), _panel.get_covered_height())
+
+
+## Id of the member whose card is open ("" if none).
+func get_card_member_id() -> String:
+	return _card_member_id if _card.visible else ""
+
+
+## World point the open member card is about (the member, or where they
+## are inside a building), or Vector3.INF when no card is open.
+func get_focus_point() -> Vector3:
+	var actor: MemberActor = _actors.get(_card_member_id)
+	if actor == null or not _card.visible:
+		return Vector3.INF
+	return actor.get_pick_position()
 
 
 ## Family members in data order.
@@ -347,6 +394,10 @@ func _actor_at_screen(screen_position: Vector2) -> MemberActor:
 	var best_distance: float = INF
 	for actor: Variant in _actors.values():
 		var member_actor: MemberActor = actor
+		if not member_actor.get_visited_building().is_empty():
+			# Inside a building: a tap by the door opens the building's card,
+			# which lists who is inside (each name opens their card).
+			continue
 		var point: Vector3 = member_actor.get_pick_position()
 		if camera.is_position_behind(point):
 			continue

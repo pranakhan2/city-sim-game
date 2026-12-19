@@ -169,6 +169,34 @@ func handle_tap(screen_position: Vector2) -> bool:
 	return false
 
 
+## World point the build panel is about - the ghost while placing, the
+## selected building while bulldozing - or Vector3.INF. The city keeps it
+## visible above the bottom panel.
+func get_focus_point() -> Vector3:
+	match _mode:
+		Mode.PLACING:
+			if _is_placing_road():
+				return _city_map.cell_to_world(_road_line[_road_line.size() - 1]) if not _road_line.is_empty() else Vector3.INF
+			return _city_map.get_building_world_centre(_ghost_record())
+		Mode.BULLDOZE:
+			if not _selected.is_empty():
+				return _city_map.get_building_world_centre(_selected)
+	return Vector3.INF
+
+
+## Names what [method get_focus_point] is about without its position:
+## "ghost" while placing (it may move about), the selected building's
+## origin while bulldozing, "" otherwise.
+func get_focus_subject() -> String:
+	match _mode:
+		Mode.PLACING:
+			return "ghost"
+		Mode.BULLDOZE:
+			if not _selected.is_empty():
+				return str(_selected["cell"])
+	return ""
+
+
 ## Turns the ghost a quarter turn (no-op for roads).
 func rotate_ghost() -> void:
 	if _mode != Mode.PLACING or _is_placing_road():
@@ -501,9 +529,11 @@ func _screen_to_cell(screen_position: Vector2) -> Vector2i:
 	return cell if _city_map.is_in_bounds(cell) else CityGrid.NO_CELL
 
 
+## The cell at the camera's focus point: the middle of the part of the
+## screen not covered by the bottom panel.
 func _screen_centre_cell() -> Vector2i:
-	var cell: Vector2i = _screen_to_cell(get_viewport().get_visible_rect().size / 2.0)
-	return cell if cell != CityGrid.NO_CELL else _city_map.get_district_size() / 2
+	var cell: Vector2i = _city_map.world_to_cell(_camera_rig.position)
+	return cell if _city_map.is_in_bounds(cell) else _city_map.get_district_size() / 2
 
 
 # --- Ghost drawing -------------------------------------------------------------------

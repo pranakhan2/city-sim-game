@@ -14,7 +14,8 @@
 ##    the way they walk.
 ## 3. Visit: "go inside" (the figure hides; a small bubble over the door
 ##    names who is in), restoring needs at the building's
-##    [code]serves[/code] rate until [method NeedsLogic.is_visit_over].
+##    [code]serves[/code] rate ([method CityMap.get_serves]; the family
+##    house's depends on its furniture) until [method NeedsLogic.is_visit_over].
 ## 4. Think again: next need, stroll, or walk home.
 ## Robustness: on [signal CityMap.map_changed] walks are re-routed from the
 ## nearest road; if the target vanished the member re-thinks, and if they
@@ -240,6 +241,14 @@ func get_visited_building() -> Dictionary:
 	return _destination if _state == State.VISITING else {}
 
 
+## True while the member is at the family house: standing at its door or
+## inside it (the home interior shows these members).
+func is_at_home() -> bool:
+	if _state == State.AT_HOME:
+		return true
+	return _state == State.VISITING and _same_building(_destination, _map.get_family_home())
+
+
 ## Player direction: walk to [param building] and visit it. Returns "" on
 ## success, otherwise a player-facing reason it can't be done.
 func send_to(building: Dictionary) -> String:
@@ -303,7 +312,7 @@ func _choose_building(candidates: Array, need: String, start: Vector2i) -> Dicti
 	var best_amount: int = -1
 	for candidate: Variant in candidates:
 		var building: Dictionary = candidate
-		var amount: int = int(Dictionary(_map.get_definition(building).get("serves", {})).get(need, 0))
+		var amount: int = int(_map.get_serves(building).get(need, 0))
 		if amount < best_amount:
 			# Candidates come biggest restore first; the rest are worse.
 			break
@@ -458,7 +467,7 @@ func _enter_building() -> void:
 
 func _visit(delta: float) -> void:
 	_visit_elapsed += delta
-	var serves: Dictionary = _map.get_definition(_destination).get("serves", {})
+	var serves: Dictionary = _map.get_serves(_destination)
 	_logic.restore(member.needs, _logic.visit_restore(serves, delta))
 	if not _target_need.is_empty() and not _satisfied_reported \
 			and float(member.needs.get(_target_need, 0.0)) >= _logic.satisfied_value:
@@ -708,7 +717,7 @@ func _building_name(building: Dictionary) -> String:
 
 ## The member's lowest need below the seek threshold that [param building] serves, or "".
 func _lowest_low_need_served_by(building: Dictionary) -> String:
-	var serves: Dictionary = _map.get_definition(building).get("serves", {})
+	var serves: Dictionary = _map.get_serves(building)
 	for need: String in _logic.needs_to_seek(member.needs):
 		if int(serves.get(need, 0)) > 0:
 			return need

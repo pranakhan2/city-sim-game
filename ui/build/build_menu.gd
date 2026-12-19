@@ -126,6 +126,18 @@ func is_open() -> bool:
 	return _catalogue.visible or _placement_bar.visible or _bulldoze_bar.visible
 
 
+## Height in pixels the open panel covers at the bottom of the screen (0
+## when none is open), so the city can keep the ghost or selection above it.
+func get_covered_height() -> float:
+	var top: float = INF
+	for panel: Control in [_catalogue, _placement_bar, _bulldoze_bar]:
+		if panel.visible:
+			top = minf(top, panel.get_global_rect().position.y)
+	if top == INF:
+		return 0.0
+	return maxf(0.0, _catalogue.get_viewport_rect().size.y - top)
+
+
 ## Hides every panel.
 func hide_all() -> void:
 	_catalogue.hide()

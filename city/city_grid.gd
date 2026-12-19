@@ -83,6 +83,10 @@ var _roads: Dictionary = {}
 ## Pathfinder over road cells only (everything else is solid).
 var _astar: AStarGrid2D
 
+## Building id -> "serves" dictionary that replaces the definition's (the
+## family house's comes from its furniture, see [method set_serves_override]).
+var _serves_overrides: Dictionary = {}
+
 
 ## Creates an empty grid of [param grid_size] cells. [param definitions]
 ## maps building id -> definition dictionary (footprint, category, serves...).
@@ -135,6 +139,27 @@ static func normalize_rotation(rotation: int) -> int:
 ## Grid direction the front of a building faces at [param rotation].
 static func get_front_direction(rotation: int) -> Vector2i:
 	return FRONT_DIRECTIONS[normalize_rotation(rotation)]
+
+
+## What [param building_id] restores per standard visit (need -> points):
+## its override if one is set, else the definition's "serves".
+func get_serves(building_id: String) -> Dictionary:
+	if _serves_overrides.has(building_id):
+		return _serves_overrides[building_id]
+	return get_definition(building_id).get("serves", {})
+
+
+## Replaces what every [param building_id] building serves (e.g. the family
+## house, whose restore amounts depend on its furniture). An empty
+## dictionary means it serves nothing; [method clear_serves_override]
+## goes back to the definition.
+func set_serves_override(building_id: String, serves: Dictionary) -> void:
+	_serves_overrides[building_id] = serves.duplicate()
+
+
+## Removes an override set with [method set_serves_override].
+func clear_serves_override(building_id: String) -> void:
+	_serves_overrides.erase(building_id)
 
 
 # --- Cells ---------------------------------------------------------------------
@@ -307,7 +332,7 @@ func get_door_position(building: Dictionary) -> Vector2:
 func get_buildings_serving(need: String, only_connected: bool = true) -> Array[Dictionary]:
 	var serving: Array[Dictionary] = []
 	for record: Dictionary in get_buildings():
-		var serves: Dictionary = get_definition(record["id"]).get("serves", {})
+		var serves: Dictionary = get_serves(record["id"])
 		if int(serves.get(need, 0)) <= 0:
 			continue
 		if only_connected and not is_connected_to_road(record):
@@ -333,7 +358,7 @@ func find_path(from_cell: Vector2i, to_cell: Vector2i) -> Array[Vector2i]:
 # --- Internals -----------------------------------------------------------------
 
 func _serve_amount(record: Dictionary, need: String) -> int:
-	return int(Dictionary(get_definition(record["id"]).get("serves", {})).get(need, 0))
+	return int(get_serves(record["id"]).get(need, 0))
 
 
 ## True if [param cell] (adjacent to the building) lies beyond its front edge.

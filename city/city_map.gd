@@ -273,6 +273,23 @@ func get_definition(building: Dictionary) -> Dictionary:
 	return GameData.get_building(building.get("id", ""))
 
 
+## What [param building] restores per standard visit (need id -> points).
+## Usually its definition's "serves"; the family house's comes from the
+## furniture in the home ([method HomeStore.get_home_serves]). Use this
+## rather than reading "serves" from the definition.
+func get_serves(building: Dictionary) -> Dictionary:
+	return _grid.get_serves(String(building.get("id", "")))
+
+
+## Re-reads the home's furniture so the family house serves what it now
+## contains. Done automatically on load; call after changing the home
+## while the city is open (it normally is not).
+func refresh_home_serves() -> void:
+	var home_id: String = String(_settings.get("family_home_building", ""))
+	if not home_id.is_empty():
+		_grid.set_serves_override(home_id, HomeStore.get_home_serves())
+
+
 ## Working buildings (road-connected where required) that serve
 ## [param need] ("hunger", "energy", "fun", "social", "comfort"), the ones
 ## restoring the most first. Entries are building records.
@@ -310,6 +327,7 @@ func get_family_home() -> Dictionary:
 # --- Internals -----------------------------------------------------------------------
 
 func _on_game_loaded() -> void:
+	refresh_home_serves()
 	_rebuild_from_game_state()
 	_ensure_starting_layout()
 	map_changed.emit()

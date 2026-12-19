@@ -1,4 +1,4 @@
-## Switches between menus, the city and mini-games with a fade (autoload "SceneRouter").
+## Switches between menus, the city, the home interior and mini-games with a fade (autoload "SceneRouter").
 ##
 ## Everything that changes the top-level scene goes through here so
 ## transitions look the same everywhere and the router can remember where to
@@ -19,6 +19,9 @@ const MAIN_MENU_SCENE: String = "res://ui/main_menu/main_menu.tscn"
 ## City view scene.
 const CITY_SCENE: String = "res://city/city.tscn"
 
+## Home interior scene (the family house, decorated with furniture).
+const HOME_SCENE: String = "res://home/home.tscn"
+
 ## Seconds for each half (out / in) of the fade.
 const FADE_SECONDS: float = 0.25
 
@@ -30,6 +33,11 @@ const FADE_COLOUR: Color = Color(0.08, 0.09, 0.12)
 
 ## Id of the mini-game currently opened through the router ("" if none).
 var current_minigame_id: String = ""
+
+## Hand-over data for the scene being opened (e.g. which family members
+## are at home, for the home interior). Set by [method go_to_home]; empty
+## after any other navigation. The opened scene reads it in its _ready.
+var scene_context: Dictionary = {}
 
 ## Scene to return to when the current mini-game ends ("" if none).
 var _return_scene: String = ""
@@ -75,13 +83,26 @@ func go_to_scene(scene_path: String) -> void:
 ## Opens the main menu.
 func go_to_main_menu() -> void:
 	_clear_minigame_context()
+	scene_context = {}
 	go_to_scene(MAIN_MENU_SCENE)
 
 
-## Opens the city view.
+## Opens the city view (also the way back from the home interior).
 func go_to_city() -> void:
 	_clear_minigame_context()
+	scene_context = {}
 	go_to_scene(CITY_SCENE)
+
+
+## Opens the home interior. [param context] is handed to it as
+## [member scene_context] (the home reads "present_member_ids").
+## Its "Back to city" button returns with [method go_to_city].
+func go_to_home(context: Dictionary = {}) -> void:
+	if _is_transitioning:
+		return
+	_clear_minigame_context()
+	scene_context = context.duplicate(true)
+	go_to_scene(HOME_SCENE)
 
 
 ## Opens a mini-game registered in data/minigames.json. Returns false (and

@@ -1,4 +1,5 @@
 ## The title screen: Continue / New Game / Settings (/ Quit on desktop).
+## Settings is a [SettingsPanel] overlay (camera options, reset save).
 ##
 ## The project's main scene. SaveManager has already loaded any existing
 ## save by the time this runs, so Continue just opens the city.
@@ -23,7 +24,7 @@ const TITLE_GAP: int = 36
 
 var _continue_button: Button
 var _new_game_button: Button
-var _settings_panel: Control
+var _settings_panel: SettingsPanel
 var _new_game_dialog: ConfirmationDialog
 
 
@@ -95,31 +96,13 @@ func _add_menu_button(parent: Control, text: String, on_pressed: Callable, accen
 	return button
 
 
-## Placeholder settings window; real options arrive in a later milestone.
-func _build_settings_panel() -> Control:
-	var overlay: CenterContainer = CenterContainer.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.hide()
-	add_child(overlay)
-
-	var panel: PanelContainer = PanelContainer.new()
-	overlay.add_child(panel)
-	var rows: VBoxContainer = VBoxContainer.new()
-	panel.add_child(rows)
-
-	var heading: Label = Label.new()
-	heading.text = "Settings"
-	heading.theme_type_variation = &"HeaderMedium"
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(heading)
-
-	var note: Label = Label.new()
-	note.text = "Sound, graphics and accessibility\noptions are coming soon."
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(note)
-
-	_add_menu_button(rows, "Close", overlay.hide)
-	return overlay
+## The settings overlay (camera options, reset save).
+func _build_settings_panel() -> SettingsPanel:
+	var panel: SettingsPanel = SettingsPanel.new()
+	add_child(panel)
+	panel.save_reset.connect(_on_save_reset)
+	panel.closed.connect(func() -> void: (_continue_button if _continue_button.visible else _new_game_button).grab_focus())
+	return panel
 
 
 func _build_new_game_dialog() -> ConfirmationDialog:
@@ -150,7 +133,11 @@ func _start_new_game() -> void:
 
 
 func _on_settings_pressed() -> void:
-	_settings_panel.show()
+	_settings_panel.open()
+
+
+func _on_save_reset() -> void:
+	_continue_button.visible = SaveManager.has_save()
 
 
 ## Phones and browsers have no "quit" convention; only desktops get the button.

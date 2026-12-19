@@ -27,6 +27,14 @@ roads to buildings that help, show a thought bubble ("Food?") when nothing
 in town does, and earn city xp while the family is happy. Tap a member for
 their card (needs, Care with supplies, Follow, Send to...); the heart on the
 HUD shows family happiness and opens the family list.
+Milestone 5a (Home): tap the family house and **Enter home** to decorate
+the inside. Buy, place, turn, move and sell ~20 pieces of furniture
+(seating, beds, kitchen, fun, decor, plants) with coins and materials.
+Furniture decides how well the house restores the family's needs - the
+**Home comfort** summary shows each need's rating and previews what an
+item would change. Family members who are at home stand by their
+favourite furniture; tap them for their card. Settings (main menu) has
+camera rotate speed, invert rotation and a reset-save option.
 
 ## Running
 ```sh
@@ -44,6 +52,12 @@ the road ghost to draw a line of road. `R` rotates, `Enter` places, `Esc`
 backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
 Tap a family member for their card; **Send to...** then tap a building to
 send them there; **Follow** keeps the camera on them (drag the map to stop).
+A building's card lists who is inside - tap a name for their card.
+
+In the home: drag to pan, pinch / wheel to zoom. **Decorate** opens the
+furniture catalogue; tap a spot, then tap the item again (or press Buy).
+Tap a placed item to Move, Rotate or Sell it (half the cost back).
+**Back to city** returns.
 
 ## Testing
 ```sh
@@ -69,11 +83,11 @@ core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManage
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch
 city/              City scene: grid rules, CityMap API, view, build tools
 family/            Family: needs rules, members, walking characters, controller
-home/              Home interior (Milestone 5)
+home/              Home interior: furniture grid and comfort rules, room view, decorating
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
-ui/                Theme, HUD, main menu, build menu, info card, toast, widgets
-data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family
+ui/                Theme, HUD, main menu, settings, build menu, home menus, info card, toast, widgets
+data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture
 tests/             Smoke tests + tiny test framework
 tools/             run_tests.sh, screenshot.sh, build_theme.gd
 docs/              Design and architecture

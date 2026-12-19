@@ -7,7 +7,7 @@ core/            Autoload singletons and shared code (owned by foundation)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
 city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController
 family/          FamilyController, MemberActor (walking + autonomy), FamilyMember, NeedsLogic
-home/            Home interior decorating (later milestone)
+home/            Home interior: HomeScene, HomeRoomView, HomeDecorator, HomeLayout, HomeComfort, HomeStore
 minigames/
   common/        MinigameBase, MinigameResult, results panel, pause menu
   example/       "Tap Rush" template mini-game (not registered)
@@ -17,9 +17,11 @@ ui/              HUD, menus, theme, reusable widgets
   build/         BuildMenu (catalogue, placement and bulldoze bars)
   building_info/ BuildingInfoCard (tap a building)
   family/        MemberCard, FamilyPanel, HappinessChip
+  home/          FurnitureMenu (catalogue / placement / selection bars), ComfortPanel
+  settings/      SettingsPanel (main menu overlay), GameSettings (device preferences)
   toast/         Toast (brief messages)
-  widgets/       CostRow, LockIcon
-data/            JSON game data (buildings, rewards, levels, resources, minigames)
+  widgets/       CostRow, LockIcon, SafeArea
+data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
 tools/           run_tests.sh, screenshot.sh, build_theme.gd
 docs/
@@ -33,7 +35,7 @@ docs/
 | `GameState`  | The single source of truth that gets saved: resources, city level/xp, placed buildings, family members, unlock flag, per-system sections. |
 | `Economy`    | `can_afford(cost)`, `spend(cost)`, `grant(reward)`; turns mini-game results into rewards using `data/rewards.json`; pays out on `minigame_finished`. |
 | `SaveManager`| Serialises `GameState` to `user://save.json`; loads at startup; autosaves on change (debounced 2 s), on window close and when the app is backgrounded. Versioned format. |
-| `SceneRouter`| Switches between menus, city and mini-games with a fade; remembers where to return after a mini-game; adapts the UI base size to portrait/landscape. |
+| `SceneRouter`| Switches between menus, city, home interior and mini-games with a fade; remembers where to return after a mini-game; hands context to the home scene; adapts the UI base size to portrait/landscape. |
 
 Costs and rewards are `Dictionary` values keyed by resource id:
 `{"coins": 100, "materials": 5}`. Resource ids: `coins`, `materials`, `supplies`
@@ -97,10 +99,11 @@ Fields (read freely, write only via methods): `resources`, `city_xp`,
 
 ### SceneRouter
 - `go_to_scene(path)`, `go_to_main_menu()`, `go_to_city()`, `quit_game()` (saves first)
+- `go_to_home(context = {})` - opens `HOME_SCENE`; `context` is readable there as `scene_context` (cleared by any other navigation). The home reads `"present_member_ids"`.
 - `start_minigame(minigame_id) -> bool` - registry lookup; refuses unknown ids and `requires_full_game` games when locked
 - `open_minigame_scene(scene_path, minigame_id)` - bypasses the registry (prototypes/debug)
 - `return_from_minigame()`, `is_routed_minigame_active() -> bool`, `current_minigame_id`
-- signal `scene_changed(scene_path)`; constants `MAIN_MENU_SCENE`, `CITY_SCENE`
+- signal `scene_changed(scene_path)`; constants `MAIN_MENU_SCENE`, `CITY_SCENE`, `HOME_SCENE`
 
 ### CameraRig (`core/camera/camera_rig.gd`, `class_name CameraRig`)
 A Node3D whose position is the ground focus point; it creates its own Camera3D.
@@ -110,7 +113,9 @@ Keys: WASD/arrows pan, Q/E rotate, +/- zoom. Uses `_unhandled_input`, so UI
 presses never move the camera.
 - signal `tapped(screen_position: Vector2)` - press+release without dragging
 - `screen_to_ground(screen_position) -> Vector3` (`Vector3.INF` on miss), `focus_on(world_position, instant = false)`, `get_camera() -> Camera3D`
-- exports: `min_distance`, `max_distance`, `start_distance`, `min/max/start_pitch_degrees`, `start_yaw_degrees`, `pan_limit`, `input_enabled` (disable while dragging a building)
+- exports: `min_distance`, `max_distance`, `start_distance`, `min/max/start_pitch_degrees`, `start_yaw_degrees`, `pan_limit`, `input_enabled` (disable while dragging a building),
+  `rotate_enabled` (false = fixed angle; the home uses this), `rotate_sensitivity` / `invert_rotation` (player settings, see `GameSettings.apply_to_camera`)
+- Screen insets: `bottom_inset`, `top_inset`, `left_inset` (pixels covered by UI). The view glides (camera `h/v_offset`) so the focus point sits in the middle of the uncovered area. `keep_in_view(world_point, top_margin = 0)` glides the focus there only if the point would be hidden (under a panel, under the HUD, off-screen). Scenes set the insets every frame from their panels' `get_covered_height()`.
 
 ### PlaceholderArt (`core/art/placeholder_art.gd`, static)
 - `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
@@ -120,6 +125,9 @@ presses never move the camera.
 - `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
 - `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head
 - `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
+- `create_furniture(definition, cell_size) -> Node3D` - a piece from data/furniture.json (style: chair, armchair, sofa, bed, bunk_bed, table, fridge, stove, counter, screen, bookshelf, game_table, piano, lamp, rug, side_table, plant, fern); origin at footprint centre, front +z
+- `create_room(cells, cell_size, wall_height) -> Node3D` - board floor centred on the origin plus walls along the north (-z) and west (-x) edges
+  (both built in `core/art/placeholder_furniture.gd`, `PlaceholderFurniture`)
 - `get_material(colour)`, `colour_from_definition(def) -> Color`, `footprint_world_size(def) -> Vector2`
 
 ### CityMap (`city/city_map.gd`, `class_name CityMap`, node "Map" in the city scene)
@@ -139,10 +147,12 @@ Treat returned records as read-only.
 
 - signal `map_changed` - after any place / move / remove / reload (re-path walkers here)
 - Geometry: `get_district_size() -> Vector2i`, `cell_to_world(cell) -> Vector3` (cell centre, y = 0), `world_to_cell(world) -> Vector2i`, `get_building_world_centre(building) -> Vector3`, `get_building_door_world(building) -> Vector3`, `is_in_bounds(cell)`, `is_cell_free(cell)`, `is_road(cell)`
-- Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`, `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
+- Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`,
+  `get_serves(building) -> Dictionary` (**use this, not the definition's "serves"**: the family house's comes from its furniture via `HomeStore.get_home_serves()`), `refresh_home_serves()` (re-read the home; done on load), `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
 - Rules: `can_place(building_id, cell, rotation = 0) -> CityGrid.PlacementCheck` (`.ok`, `.reason`; checks bounds, overlap, buildable, unlock level, cost - a missing road is allowed, it just shows a warning), `place(building_id, cell, rotation = 0) -> bool` (spends via Economy, grants `build_xp`), `can_move(origin, new_cell, new_rotation)`, `move_building(origin, new_cell, new_rotation) -> bool` (free), `get_remove_refusal(building) -> String` (`""` = removable), `get_refund(building) -> Dictionary`, `remove(cell) -> bool` (refund = cost x `refund_ratio`)
 - Catalogue: `is_unlocked(id)`, `get_unlock_level(id)`, `is_buildable(id)`, `get_cost(id)`, `get_categories() -> Array[Dictionary]`, `get_catalogue(category) -> Array[Dictionary]`
-- `get_grid() -> CityGrid` for read-only queries (e.g. `get_road_neighbour_mask`, `get_footprint_cells`, `get_door_position`)
+- `get_grid() -> CityGrid` for read-only queries (e.g. `get_road_neighbour_mask`, `get_footprint_cells`, `get_door_position`).
+  `CityGrid.get_serves(id)` / `set_serves_override(id, serves)` / `clear_serves_override(id)` let one building id serve something other than its definition (used for the family house).
 
 Typical family use:
 ```gdscript
@@ -169,6 +179,8 @@ never handled twice (the emulated mouse copy is ignored).
 Resource chips, level + xp bar, Menu button; updates itself from EventBus.
 - `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the top-right group
 - `add_status_control(control)` - append a compact widget to the resource bar (used by the family happiness chip)
+- `get_bottom_edge() -> float` - y of the bar's bottom (it wraps in portrait), for placing panels below it
+- Keeps clear of notches / system bars using `SafeArea.get_insets(viewport)` (`ui/widgets/safe_area.gd`; checked on mobile and full-screen windows, 0 elsewhere)
 - `format_amount(amount) -> String` (static, thousands separators)
 
 #### Family (`family/`, Milestone 3)
@@ -180,7 +192,9 @@ open (not in mini-games, menus, or while the game is closed).
 - `setup(city_map, camera_rig, hud, toast)` - called once by city.gd
 - `handle_tap(screen_position) -> bool` - city.gd calls it after build mode; consumes taps on members (opens the card) and the building tap of "Send to"
 - `open_member_card(member_id)`, `close_cards()`, `set_build_mode(active)` (closes cards, stops following, disables the chip)
-- `get_visitor_names(building) -> PackedStringArray` - who is inside (shown on the building info card)
+- `get_visitor_names(building) -> PackedStringArray`, `get_visitors(building) -> Array[Dictionary]` (`{"id", "name", "colour"}`) - who is inside (the building info card shows each as a button that opens their card)
+- `get_member_ids_at_home() -> PackedStringArray` (at the house door or inside it; handed to the home interior), `save_now()`
+- `get_covered_height()`, `get_card_member_id()`, `get_focus_point()` - for keeping the carded member visible above the card
 - `get_members() -> Array[FamilyMember]`, `get_member(id)`, `get_actor(id) -> MemberActor`, `get_happiness() -> float`
 - `care(member_id, action_id) -> bool` - spends the care action's cost via Economy, restores needs, no xp
 - `send_member_to(member_id, building) -> String` - "" or a player-facing refusal
@@ -197,7 +211,9 @@ rate) -> think again / stroll / walk home. Nothing serves a need: a
 `map_changed`: walks are re-routed from the nearest road, a removed or moved
 target makes them re-think, a removed building ends the visit, and a member
 stranded off the roads hops home. A house without a road keeps everyone home.
-Public: `member`, `get_activity_text()`, `get_pick_position()`,
+Members inside a building are not tap targets: a tap there opens the
+building's card (which lists who is inside).
+Public: `member`, `get_activity_text()`, `is_at_home()`, `get_pick_position()`,
 `get_pick_height()`, `get_visited_building()`, `send_to(building) -> String`,
 `reset_to_home()`; signals `need_satisfied(actor, need)`, `visit_changed(actor)`.
 
@@ -231,6 +247,52 @@ Send to; slim "tap a building" prompt mode), `FamilyPanel` (all members with
 mood and lowest need; a row opens that member's card), `HappinessChip` (heart
 + % on the HUD resource bar; opens the panel). Follow keeps the camera on the
 member until the player drags the map or presses Stop following.
+
+## Home interior (`home/`, Milestone 5a)
+Opened from the family house's info card ("Enter home" ->
+`SceneRouter.go_to_home({"present_member_ids": ...})`); "Back to city"
+returns with `go_to_city()`. The city saves the family and the game before
+leaving, and the home only reads them (care actions write the family back
+through `GameState.set_family`), so needs survive the round trip exactly.
+Needs do not decay indoors (only the open city runs the clock).
+
+- `HomeLayout` (node-free) - the furniture on an 8x6 floor grid. Reuses
+  `CityGrid` for footprints, rotation and overlap (same record shape:
+  `{"id", "cell": Vector2i, "rotation"}`). `check_placement`, `add`,
+  `remove`, `move`, `get_items` (sorted), `get_item_ids`, `get_item_at`,
+  `clamp_origin`, `find_spot_near(item, taken)` (where a member stands),
+  `find_free_cell`, `to_save_data()` / static `from_save_data(data, size, definitions, starter_set)`
+  (no saved `"furniture"` list -> the starter set).
+- `HomeComfort` (node-free) - furniture -> what the house restores.
+  Per need: `base_serves` + boosts sorted biggest first, each further one
+  counting `diminishing_factor` of the previous (x1, x0.5, x0.25...),
+  clamped to the need's cap. `compute_serves(item_ids)` (same shape as a
+  building's "serves"), `compute_need`, `preview_add`, `preview_remove`,
+  `get_cap`, `get_boost`, `get_rating` (0..1 of cap), `get_rating_label`.
+- `HomeStore` (static, autoload glue + **public API**) - data tables,
+  `get_categories()`, `get_catalogue(category)`, `is_unlocked(id)`,
+  `get_buy_refusal(id)`, `get_refund(id)`, `create_comfort()`,
+  `load_layout()`, `save_layout(layout)`, and `get_home_serves()` which
+  `CityMap` uses for the family house.
+- `HomeScene` (`home/home.gd`, scene `home/home.tscn`) wires it up:
+  `HomeRoomView` (room shell, furniture, members; ray-picks furniture by
+  its box and members by screen distance), `HomeDecorator` (catalogue,
+  ghost placement with the city's tap-then-confirm model, select ->
+  Move / Rotate / Sell), `FurnitureMenu` and `ComfortPanel` (`ui/home/`),
+  the reused `MemberCard` (Follow / Send hidden via
+  `set_city_actions_visible(false)`; Care works) and a floating Decorate
+  button. The camera has a fixed angle (`rotate_enabled = false`) with pan
+  and zoom; the room is framed beside the comfort summary (landscape) or
+  below it (portrait).
+- Members at home stand next to the furniture that best boosts their
+  lowest need (no indoor pathfinding). Positions are not saved.
+
+## Settings
+`SettingsPanel` (main menu) offers rotate speed, invert rotation and
+"Reset save..." (confirmation, then `SaveManager.start_new_game()`).
+Preferences live in `user://settings.cfg` via `GameSettings` (static),
+separate from the save so a reset keeps them; scenes call
+`GameSettings.apply_to_camera(rig)`.
 
 ## UI theme
 `ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
@@ -287,12 +349,19 @@ documented `_example_entry`.
 | `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
 | `needs.json` | Needs (id, name, icon_text for bubbles, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
 | `family.json` | Starting family: surname, default_start_need, members (id, name, colour, hair_colour, scale, trait, start_needs) and traits (name, description, decay_multipliers). |
+| `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
+| `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 
 ## City ↔ family contract
 `city.gd` creates `FamilyController`, routes world taps to it after build
 mode (`handle_tap`), closes the family cards when a building card opens
-(and vice versa via `card_opened`), appends "Inside now: ..." from
-`get_visitor_names` to the building info card, and calls `set_build_mode`.
+(and vice versa via `card_opened`), shows `get_visitors` on the building
+info card as buttons (each opens `open_member_card`), and calls
+`set_build_mode`. It also keeps the subject of any open bottom panel
+(ghost, selected building, tapped member) visible: every frame it sets
+`CameraRig.bottom_inset` from the panels' `get_covered_height()` and
+`top_inset` from the HUD, and calls `keep_in_view` when a panel opens or
+changes subject.
 
 `family/` only uses the `CityMap` API above (notably `get_family_home`,
 `get_buildings_serving`, `get_building_entrance_cell`, `find_path`,
@@ -306,7 +375,9 @@ with `cell` as `[x, y]`, family, full_game_unlocked, systems).
 Family entries: `{"id", "name", "colour": "#rrggbb", "hair_colour", "scale",
 "trait", "needs": {need: float}, "bonus_times": {need: unix seconds}}`
 (trait details are looked up from `family.json` on load). System section
-`"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap). Systems
+`"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap).
+System section `"home"`: `{"furniture": [{"id", "cell": [x, y], "rotation"}]}`
+(missing = the starter set; written on the first home visit or change). Systems
 contribute through `GameState`; they never write files themselves. Missing
 fields load as new-game defaults; a corrupt file is moved to
 `save.corrupt.json` and a fresh game starts.

@@ -166,6 +166,15 @@ func set_following(following: bool) -> void:
 	_follow_button.text = STOP_FOLLOW_TEXT if following else FOLLOW_TEXT
 
 
+## Shows or hides Follow and Send to (the home interior has neither; its
+## card keeps the care actions). Call after [method set_care_actions].
+func set_city_actions_visible(shown: bool) -> void:
+	if _follow_button != null:
+		_follow_button.visible = shown
+	if _send_button != null:
+		_send_button.visible = shown
+
+
 ## Enables or disables the action buttons (e.g. in build mode).
 func set_actions_enabled(enabled: bool) -> void:
 	if _send_button == null:
@@ -192,6 +201,14 @@ func close() -> void:
 	if visible:
 		hide()
 		closed.emit()
+
+
+## Height in pixels the card covers at the bottom of the screen (0 when
+## hidden), so the camera can keep what it is about visible above it.
+func get_covered_height() -> float:
+	if not visible:
+		return 0.0
+	return maxf(0.0, _panel.get_viewport_rect().size.y - _panel.get_global_rect().position.y)
 
 
 # --- Layout --------------------------------------------------------------------------

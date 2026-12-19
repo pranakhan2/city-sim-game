@@ -1,0 +1,23 @@
+{
+	"_comment": "Home interior tuning (see home/home_comfort.gd and home/home_layout.gd). room_size: [width, depth] of the floor grid in cells; walls stand along the north (-z) and west (-x) edges so the camera looks in from the south-east. cell_size: world units per floor cell (the city uses 2.0; rooms are drawn at 1.0 so furniture is people-sized). refund_ratio: share of an item's cost returned when it is sold (rounded down). comfort: how placed furniture turns into the family house's 'serves' restore amounts (the same 0-100 per standard visit scale as buildings.json). base_serves: what an empty home restores. caps: the most the home can ever restore per need (kept near the city's best buildings so going out still matters). diminishing_factor: furniture boosting the same need is sorted biggest first and each further item counts this share of the one before (1st x1, 2nd x0.5, 3rd x0.25 ...). rating_labels: player-facing word for a need by (restore / cap), highest 'min' first. starter_set: furniture a new home (or an old save without home data) starts with; cells are origins (top-left cell), rotation is quarter turns. member_spot_need_order: when several needs tie, which furniture a member stands next to first.",
+	"room_size": [8, 6],
+	"cell_size": 1.0,
+	"refund_ratio": 0.5,
+	"comfort": {
+		"base_serves": { "energy": 15, "comfort": 12 },
+		"caps": { "energy": 60, "comfort": 55, "hunger": 45, "fun": 40, "social": 25 },
+		"diminishing_factor": 0.5,
+		"rating_labels": [
+			{ "min": 0.85, "name": "Superb" },
+			{ "min": 0.6, "name": "Lovely" },
+			{ "min": 0.35, "name": "Cosy" },
+			{ "min": 0.01, "name": "Basic" },
+			{ "min": 0.0, "name": "None" }
+		]
+	},
+	"starter_set": [
+		{ "id": "single_bed", "cell": [0, 0], "rotation": 0 },
+		{ "id": "dining_table", "cell": [4, 2], "rotation": 0 },
+		{ "id": "floor_lamp", "cell": [2, 0], "rotation": 0 }
+	]
+}
