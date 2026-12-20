@@ -6,10 +6,15 @@
 ## Control, so resizing or rotating the screen never disturbs a running tween.
 ## The board is centred in the Control and clipped to its own square.
 ##
-## Input (mouse and touch - touch arrives as emulated mouse events):
-## drag/swipe a treat towards a neighbour, or tap one treat then a neighbour.
-## The view only *requests* swaps via [signal swap_requested]; the game
-## (match3.gd) decides and then calls the animate_* coroutines, awaiting them.
+## Input (mouse and touch, read through [MinigamePointer] so each gesture is
+## handled exactly once): press a treat and drag towards a neighbour. The
+## treat follows the pointer along the drag's main axis, and the swap fires
+## as soon as the drag passes [constant SWIPE_THRESHOLD_CELLS] - no need to
+## let go or to reach the other cell. A quick flick that is let go past
+## [constant RELEASE_SWIPE_THRESHOLD_CELLS] also swaps. Anything shorter is a
+## tap: tap one treat, then a neighbour (tap-tap play). The view only
+## *requests* swaps via [signal swap_requested]; the game (match3.gd)
+## decides and then calls the animate_* coroutines, awaiting them.
 class_name Match3BoardView
 extends Control
 
@@ -25,8 +30,20 @@ const CELL_SIZE: float = 100.0
 ## Piece radius relative to the cell size.
 const PIECE_RADIUS_RATIO: float = 0.38
 
-## Drag distance (in cells) that counts as a swipe rather than a tap.
-const SWIPE_THRESHOLD_CELLS: float = 0.3
+## Drag distance (in cells, along the main axis) at which a held drag
+## commits the swap straight away, while the pointer is still down.
+const SWIPE_THRESHOLD_CELLS: float = 0.33
+
+## Shorter drags still swap if the pointer is let go past this distance
+## (in cells), so a fast little flick counts; below it the gesture is a tap.
+const RELEASE_SWIPE_THRESHOLD_CELLS: float = 0.18
+
+## How far (in cells) a dragged treat leans towards a board edge that has
+## no neighbour, so the drag still feels "held" but clearly goes nowhere.
+const EDGE_DRAG_REACH_CELLS: float = 0.1
+
+## A dragged treat that was not swapped glides back to its cell this fast.
+const DRAG_RETURN_TIME: float = 0.1
 
 ## Rounded frame drawn around the board.
 const FRAME_COLOUR: Color = Color(0.55, 0.36, 0.24)
@@ -100,8 +117,13 @@ const HINT_PULSE_SCALE: float = 1.18
 ## Selected piece "lift".
 const SELECTED_SCALE: float = 1.12
 
-## When false, presses are ignored (while the game is animating).
-var input_enabled: bool = true
+## When false, presses are ignored (while the game is animating). Turning
+## it off mid-drag puts the dragged treat back.
+var input_enabled: bool = true:
+	set(value):
+		input_enabled = value
+		if not value:
+			_cancel_gesture()
 
 var _columns: int = 0
 var _rows: int = 0
@@ -112,9 +134,17 @@ var _layer: Node2D
 var _effects_layer: Node2D
 var _nodes: Dictionary = {}  # piece id -> Match3PieceView
 var _selected_cell: Vector2i = Vector2i(-1, -1)
+## Turns mouse / touch events into a single press-move-release stream.
+var _pointer: MinigamePointer = MinigamePointer.new()
+## Cell the current gesture started on, or (-1, -1) when there is none.
 var _press_cell: Vector2i = Vector2i(-1, -1)
 var _press_position: Vector2 = Vector2.ZERO
-var _press_consumed: bool = false
+## The treat being dragged (follows the pointer), or null.
+var _drag_view: Match3PieceView
+## Glides a let-go treat back to its cell; cut short by the next press.
+var _return_tween: Tween
+var _returning_view: Match3PieceView
+var _returning_home: Vector2 = Vector2.ZERO
 var _hint_tween: Tween
 var _hint_ids: Array[int] = []
 var _frame_style: StyleBoxFlat
@@ -149,6 +179,7 @@ func build_from_board(board: Match3Board) -> void:
 	_generation += 1
 	_columns = board.width
 	_rows = board.height
+	_cancel_gesture()
 	clear_selection()
 	clear_hint()
 	for node: Node in _layer.get_children():
@@ -296,23 +327,30 @@ func cell_to_local(cell: Vector2i) -> Vector2:
 # --- Input -------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
-	if mouse_button != null and mouse_button.button_index == MOUSE_BUTTON_LEFT:
-		if mouse_button.pressed:
-			_on_press(mouse_button.position)
-		else:
-			_on_release(mouse_button.position)
-		accept_event()
+	if not MinigamePointer.is_pointer_event(event):
 		return
-	var motion: InputEventMouseMotion = event as InputEventMouseMotion
-	if motion != null and _press_cell != Vector2i(-1, -1):
-		_on_drag(motion.position)
-		accept_event()
+	# Accept even the copies MinigamePointer ignores, so no parent reacts.
+	accept_event()
+	match _pointer.read(event):
+		MinigamePointer.Phase.PRESS:
+			_on_press(_pointer.position)
+		MinigamePointer.Phase.MOVE:
+			_on_drag(_pointer.position)
+		MinigamePointer.Phase.RELEASE:
+			_on_release(_pointer.position)
+		MinigamePointer.Phase.CANCEL:
+			_cancel_gesture()
+
+
+func _notification(what: int) -> void:
+	# A paused tree delivers no release, so a held treat would stay crooked.
+	if what == NOTIFICATION_PAUSED:
+		_cancel_gesture()
 
 
 func _on_press(local_position: Vector2) -> void:
 	player_interacted.emit()
-	_press_cell = Vector2i(-1, -1)
+	_reset_drag()  # the pointer itself has just started this new gesture
 	if not input_enabled:
 		return
 	var cell: Vector2i = _local_to_cell(local_position)
@@ -321,33 +359,132 @@ func _on_press(local_position: Vector2) -> void:
 		return
 	_press_cell = cell
 	_press_position = local_position
-	_press_consumed = false
+	_finish_return_glide()
+	_drag_view = _view_at_cell(cell)
 
 
 func _on_drag(local_position: Vector2) -> void:
-	if _press_consumed or not input_enabled:
+	if not _is_pressing() or not input_enabled:
 		return
-	var moved: Vector2 = local_position - _press_position
-	if moved.length() < SWIPE_THRESHOLD_CELLS * CELL_SIZE * _layer.scale.x:
+	var direction: Vector2i = _drag_direction(local_position)
+	if _drag_distance_cells(local_position) >= SWIPE_THRESHOLD_CELLS and _is_inside(_press_cell + direction):
+		_commit_swipe(direction)
 		return
-	# Swipe: the dominant axis picks the neighbour.
-	var direction: Vector2i = Vector2i(signi(int(moved.x)), 0) if absf(moved.x) > absf(moved.y) else Vector2i(0, signi(int(moved.y)))
-	var target: Vector2i = _press_cell + direction
-	_press_consumed = true
-	clear_selection()
-	if _is_inside(target):
-		swap_requested.emit(_press_cell, target)
+	_follow_pointer(local_position)
 
 
 func _on_release(local_position: Vector2) -> void:
-	var pressed_cell: Vector2i = _press_cell
-	_press_cell = Vector2i(-1, -1)
-	if pressed_cell == Vector2i(-1, -1) or _press_consumed or not input_enabled:
+	if not _is_pressing() or not input_enabled:
+		_cancel_gesture()
 		return
-	var cell: Vector2i = _local_to_cell(local_position)
-	if cell != pressed_cell:
-		return  # finger slid off without a full swipe: ignore
+	var direction: Vector2i = _drag_direction(local_position)
+	if _drag_distance_cells(local_position) >= RELEASE_SWIPE_THRESHOLD_CELLS:
+		if _is_inside(_press_cell + direction):
+			_commit_swipe(direction)
+		else:
+			_cancel_gesture()  # dragged off the board edge: nothing to swap with
+		return
+	var cell: Vector2i = _press_cell
+	_reset_drag(false)  # a tap barely moved the treat: snap, no glide
 	_on_tap(cell)
+
+
+## Ends the gesture and asks for the swap with the neighbour in
+## [param direction]. The dragged treat is left where the finger had it, so
+## the swap animation continues smoothly from there.
+func _commit_swipe(direction: Vector2i) -> void:
+	var from: Vector2i = _press_cell
+	var view: Match3PieceView = _drag_view
+	_pointer.cancel()
+	_press_cell = Vector2i(-1, -1)
+	_drag_view = null
+	clear_selection()
+	swap_requested.emit(from, from + direction)
+	if input_enabled:
+		# The game did not take the swap (it never ignores one while input is
+		# enabled, but never leave a treat hanging off its cell).
+		_settle_piece_at(view, from)
+
+
+## Moves the held treat along the drag's main axis, up to the swipe
+## threshold (or a small lean at a board edge), so it feels picked up.
+func _follow_pointer(local_position: Vector2) -> void:
+	if _drag_view == null:
+		return
+	var direction: Vector2i = _drag_direction(local_position)
+	var reach_cells: float = SWIPE_THRESHOLD_CELLS if _is_inside(_press_cell + direction) else EDGE_DRAG_REACH_CELLS
+	var distance_cells: float = _drag_distance_cells(local_position)
+	var along_cells: float = minf(distance_cells, reach_cells)
+	# Past the tap slop this is a real drag, which replaces any tap
+	# selection; finger jitter during a tap must not clear it.
+	if distance_cells >= RELEASE_SWIPE_THRESHOLD_CELLS and _selected_cell != Vector2i(-1, -1):
+		clear_selection()
+	_drag_view.position = _cell_centre(_press_cell) + Vector2(direction) * along_cells * CELL_SIZE
+
+
+## Forgets the current gesture (ignoring the rest of its events) and puts
+## the held treat back on its cell.
+func _cancel_gesture() -> void:
+	_pointer.cancel()
+	_reset_drag()
+
+
+## Drops the drag state and puts the held treat back on its cell (gliding
+## when [param animate], else at once). Leaves [MinigamePointer] alone.
+func _reset_drag(animate: bool = true) -> void:
+	if _is_pressing():
+		_settle_piece_at(_drag_view, _press_cell, animate)
+	_press_cell = Vector2i(-1, -1)
+	_drag_view = null
+
+
+## Puts [param view] back on [param cell] (gliding when [param animate]).
+func _settle_piece_at(view: Match3PieceView, cell: Vector2i, animate: bool = true) -> void:
+	if view == null or not is_instance_valid(view):
+		return
+	var home: Vector2 = _cell_centre(cell)
+	if view.position == home:
+		return
+	if not animate:
+		view.position = home
+		return
+	_finish_return_glide()
+	_returning_view = view
+	_returning_home = home
+	_return_tween = create_tween()
+	_return_tween.tween_property(view, "position", home, DRAG_RETURN_TIME) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## Jumps a still-gliding treat straight home, so a new gesture (or the
+## next swap animation) never fights its tween.
+func _finish_return_glide() -> void:
+	if _return_tween != null and _return_tween.is_running():
+		_return_tween.kill()
+		if is_instance_valid(_returning_view):
+			_returning_view.position = _returning_home
+	_return_tween = null
+	_returning_view = null
+
+
+func _is_pressing() -> bool:
+	return _press_cell != Vector2i(-1, -1)
+
+
+## Neighbour direction of the drag so far: its dominant axis (ties go to
+## the vertical, so a perfect diagonal still picks something stable).
+func _drag_direction(local_position: Vector2) -> Vector2i:
+	var moved: Vector2 = local_position - _press_position
+	if absf(moved.x) > absf(moved.y):
+		return Vector2i(1 if moved.x > 0.0 else -1, 0)
+	return Vector2i(0, 1 if moved.y > 0.0 else -1)
+
+
+## How far the drag has gone along its dominant axis, in cells.
+func _drag_distance_cells(local_position: Vector2) -> float:
+	var moved: Vector2 = local_position - _press_position
+	var cell_pixels: float = CELL_SIZE * _layer.scale.x
+	return maxf(absf(moved.x), absf(moved.y)) / cell_pixels
 
 
 func _on_tap(cell: Vector2i) -> void:
@@ -427,12 +564,24 @@ func _add_piece_view(piece_id: int, kind: int, special: int, at: Vector2) -> Mat
 
 
 func _set_cell_scale(cell: Vector2i, new_scale: Vector2) -> void:
-	# Find the piece whose resting place is this cell.
+	var view: Match3PieceView = _view_at_cell(cell)
+	if view != null:
+		view.scale = new_scale
+
+
+## The treat whose resting place is [param cell] (views do not store their
+## cell, the board does), or null. Uses the nearest view within half a cell,
+## so a treat that is being dragged or nudged is still found.
+func _view_at_cell(cell: Vector2i) -> Match3PieceView:
 	var centre: Vector2 = _cell_centre(cell)
+	var best: Match3PieceView = null
+	var best_distance: float = CELL_SIZE * 0.5
 	for view: Match3PieceView in _nodes.values():
-		if view.position.distance_to(centre) < CELL_SIZE * 0.25:
-			view.scale = new_scale
-			return
+		var distance: float = view.position.distance_to(centre)
+		if distance < best_distance:
+			best = view
+			best_distance = distance
+	return best
 
 
 ## A parallel tween with a tiny interval so awaiting it is always safe, even
