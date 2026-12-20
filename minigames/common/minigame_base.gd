@@ -73,6 +73,12 @@ func get_star_thresholds() -> Array[int]:
 	return [0, 100, 200]
 
 
+## Override (optional): the round's score so far, for tools such as the
+## debug panel. -1 means "not reported".
+func get_current_score() -> int:
+	return -1
+
+
 # --- Public API --------------------------------------------------------------
 
 ## Begins a new round. Called automatically on ready and after Continue

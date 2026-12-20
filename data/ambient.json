@@ -1,0 +1,48 @@
+{
+	"_comment": "Ambient life in the city: purely cosmetic cars and townsfolk (never saved, never tappable). enabled: master switch (false = an empty, quiet town, e.g. for very low-end devices). Population: target = per_road_cell * road cells + per_building * road-connected buildings + per_level * (city level - 1), capped at max; below min_road_cells there is none. A fractional target means an occasional 'visitor' (chance per spawn check = fraction * spawn_interval_seconds / visitor_period_seconds). Cars are drawn at 'scale' x the PlaceholderArt vehicle size. Cars drive on the RIGHT-hand side of the road (lane_offset from the road centre line, world units; a cell is 2 units). Speeds are world units per second; corner_speed/left_turn_speed/u_turn_speed are multipliers of cruise_speed. gap: bumper-to-bumper distance kept to the car ahead; person_clearance: how far ahead a car stops for a person in its lane; give_up_wait_seconds: after waiting this long a car stops yielding (so traffic can never jam forever). trip_cells: how many cells a car drives before looking for a way to leave (a building to pull into or a road leaving the district). Pedestrians walk on the pavement edge (sidewalk_offset from the centre line, +- sidewalk_jitter) and visit, pause at benches/parks/fountains and pop into shops.",
+	"enabled": true,
+	"cast_shadows": false,
+	"spawn_interval_seconds": 1.2,
+	"visitor_period_seconds": 40.0,
+	"cars": {
+		"per_road_cell": 0.06,
+		"per_building": 0.25,
+		"per_level": 0.5,
+		"min_road_cells": 4,
+		"max": 18,
+		"scale": 1.25,
+		"lane_offset": 0.42,
+		"cruise_speed": 2.6,
+		"corner_speed": 0.5,
+		"left_turn_speed": 0.6,
+		"u_turn_speed": 0.35,
+		"acceleration": 3.0,
+		"braking": 7.0,
+		"gap": 0.45,
+		"person_clearance": 1.0,
+		"give_up_wait_seconds": 4.0,
+		"trip_cells": [14, 40],
+		"styles": [
+			{ "style": "car", "weight": 6 },
+			{ "style": "van", "weight": 2 },
+			{ "style": "bus", "weight": 1 }
+		],
+		"colours": ["#e9c46a", "#e76f51", "#6a9fd4", "#f4f1de", "#81b29a", "#b5838d", "#f2a65a", "#8d99ae"]
+	},
+	"pedestrians": {
+		"per_road_cell": 0.08,
+		"per_building": 0.45,
+		"per_level": 0.6,
+		"min_road_cells": 2,
+		"max": 26,
+		"walk_speed": 1.1,
+		"sidewalk_offset": 0.8,
+		"sidewalk_jitter": 0.06,
+		"scale": 1.0,
+		"pause_seconds": [3.0, 7.0],
+		"window_shop_seconds": [1.0, 2.5],
+		"stops_per_outing": [1, 3],
+		"body_colours": ["#8c9aa8", "#a59482", "#7f9a83", "#b39a9a", "#9b93ad", "#c2b49a", "#6f7f8f", "#a7a48a"],
+		"hair_colours": ["#6e6a66", "#d8d2c4", "#8a7560", "#4a4f57", "#00000000"]
+	}
+}

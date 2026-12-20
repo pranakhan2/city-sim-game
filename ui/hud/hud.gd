@@ -50,7 +50,15 @@ var _level_label: Label
 var _xp_bar: ProgressBar
 var _capped_label: Label
 var _level_panel: PanelContainer
+## Screen-specific buttons (Build, Games...) and the always-present level
+## chip + Menu. Normally both sit in one right-aligned row
+## ([member _right_buttons]); when that row is wider than the screen
+## (portrait, with many buttons) the system group moves onto its own row
+## of the bar instead of overflowing off the right edge.
 var _right_buttons: HBoxContainer
+var _action_buttons: HBoxContainer
+var _system_buttons: HBoxContainer
+var _bar: HFlowContainer
 var _resource_row: HBoxContainer
 var _root: MarginContainer
 
@@ -60,6 +68,7 @@ func _ready() -> void:
 	_build()
 	_apply_safe_area()
 	get_viewport().size_changed.connect(_apply_safe_area)
+	get_viewport().size_changed.connect(_fit_button_rows)
 	_refresh_all()
 	EventBus.resources_changed.connect(_on_resources_changed)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
@@ -68,14 +77,15 @@ func _ready() -> void:
 	EventBus.full_game_unlock_changed.connect(_refresh_cap_hint.unbind(1))
 
 
-## Adds a button to the HUD's top-right group (left of Menu) and returns it.
-## Lets other screens (city build menu, debug tools) share the HUD bar.
+## Adds a button to the HUD's action group (left of the level chip and
+## Menu) and returns it. Lets other screens (city Build and Games, debug
+## tools) share the HUD bar. Buttons appear in the order added.
 func add_action_button(text: String, on_pressed: Callable) -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.pressed.connect(on_pressed)
-	_right_buttons.add_child(button)
-	_right_buttons.move_child(button, 0)
+	_action_buttons.add_child(button)
+	_fit_button_rows.call_deferred()
 	return button
 
 
@@ -124,15 +134,22 @@ func _build() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
+	_bar = bar
 
 	_right_buttons = HBoxContainer.new()
 	_right_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(_right_buttons)
-	_right_buttons.add_child(_build_level_panel())
+	_action_buttons = HBoxContainer.new()
+	_action_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_right_buttons.add_child(_action_buttons)
+	_system_buttons = HBoxContainer.new()
+	_system_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_right_buttons.add_child(_system_buttons)
+	_system_buttons.add_child(_build_level_panel())
 	var menu_button: Button = Button.new()
 	menu_button.text = "Menu"
 	menu_button.pressed.connect(_on_menu_pressed)
-	_right_buttons.add_child(menu_button)
+	_system_buttons.add_child(menu_button)
 
 
 func _build_resource_panel() -> PanelContainer:
@@ -220,6 +237,21 @@ func _apply_safe_area() -> void:
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
 	for side: String in ["left", "right", "top"]:
 		_root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN + roundi(float(insets[side])))
+
+
+## Puts the level chip + Menu back beside the action buttons when the row
+## fits the screen, or on a row of their own when it does not.
+func _fit_button_rows() -> void:
+	var available: float = _root.get_viewport_rect().size.x - _root.get_theme_constant("margin_left") - _root.get_theme_constant("margin_right")
+	var together: float = _action_buttons.get_combined_minimum_size().x + _system_buttons.get_combined_minimum_size().x \
+		+ _right_buttons.get_theme_constant("separation")
+	var split: bool = together > available
+	if split and _system_buttons.get_parent() == _right_buttons:
+		_right_buttons.remove_child(_system_buttons)
+		_bar.add_child(_system_buttons)
+	elif not split and _system_buttons.get_parent() == _bar:
+		_bar.remove_child(_system_buttons)
+		_right_buttons.add_child(_system_buttons)
 
 
 # --- Updating ----------------------------------------------------------------

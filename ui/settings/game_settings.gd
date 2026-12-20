@@ -2,8 +2,9 @@
 ## (static helpers; stored in [code]user://settings.cfg[/code]).
 ##
 ## Kept apart from SaveManager's save on purpose: resetting the save never
-## resets someone's camera preferences. It holds camera options and the
-## music / sound-effect volumes (applied by AudioManager).
+## resets someone's camera preferences. It holds camera options, the
+## music / sound-effect volumes (applied by AudioManager) and the debug
+## mode's preferences (owned by DebugMode).
 ##
 ## Usage: [code]GameSettings.apply_to_camera(camera_rig)[/code] in any scene
 ## with a [CameraRig]; the settings panel calls the setters.
@@ -30,6 +31,10 @@ const KEY_MUSIC_VOLUME: String = "music_volume"
 const KEY_SFX_VOLUME: String = "sfx_volume"
 const DEFAULT_MUSIC_VOLUME: float = 0.6
 const DEFAULT_SFX_VOLUME: float = 0.8
+
+## Debug-mode section (see core/debug/debug_mode.gd). Keys are owned by
+## DebugMode; values are read and written through the two helpers below.
+const SECTION_DEBUG: String = "debug"
 
 ## Loaded once and kept, so scenes can read it cheaply.
 static var _config: ConfigFile = null
@@ -81,6 +86,23 @@ static func set_sfx_volume(value: float) -> void:
 static func apply_to_camera(camera_rig: CameraRig) -> void:
 	camera_rig.rotate_sensitivity = get_rotate_sensitivity()
 	camera_rig.invert_rotation = get_invert_rotation()
+
+
+## A debug-mode preference ([param fallback] if it was never stored).
+## Debug preferences live here, not in the save, so loading a test save or
+## resetting the game never switches debug mode off.
+static func get_debug_setting(key: String, fallback: Variant) -> Variant:
+	return _load().get_value(SECTION_DEBUG, key, fallback)
+
+
+## True if the debug-mode preference [param key] was ever stored.
+static func has_debug_setting(key: String) -> bool:
+	return _load().has_section_key(SECTION_DEBUG, key)
+
+
+## Saves a debug-mode preference.
+static func set_debug_setting(key: String, value: Variant) -> void:
+	_store(SECTION_DEBUG, key, value)
 
 
 static func _load() -> ConfigFile:

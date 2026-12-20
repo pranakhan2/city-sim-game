@@ -100,6 +100,11 @@ func get_star_thresholds() -> Array[int]:
 	return Match3Tuning.STAR_THRESHOLDS
 
 
+## The round's score so far (shown by the debug panel).
+func get_current_score() -> int:
+	return _round.score
+
+
 func _start_game() -> void:
 	_flow_token += 1
 	var token: int = _flow_token

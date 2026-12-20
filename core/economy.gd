@@ -14,8 +14,11 @@ func _ready() -> void:
 
 
 ## True if the player holds at least [param cost] of every resource listed.
-## Non-positive amounts and the "xp" key are ignored.
+## Non-positive amounts and the "xp" key are ignored. Always true while the
+## debug "free costs" cheat is on ([method DebugCheats.ignores_costs]).
 func can_afford(cost: Dictionary) -> bool:
+	if DebugCheats.ignores_costs():
+		return true
 	for key: Variant in cost:
 		var resource_id: String = String(key)
 		if resource_id == GameData.XP_KEY:
@@ -27,10 +30,13 @@ func can_afford(cost: Dictionary) -> bool:
 
 ## Deducts [param cost] if affordable and returns true. Otherwise changes
 ## nothing, emits [signal EventBus.purchase_failed] and returns false.
+## With the debug "free costs" cheat on it succeeds without taking anything.
 func spend(cost: Dictionary) -> bool:
 	if not can_afford(cost):
 		EventBus.purchase_failed.emit(cost.duplicate())
 		return false
+	if DebugCheats.ignores_costs():
+		return true
 	var delta: Dictionary = {}
 	for key: Variant in cost:
 		if String(key) != GameData.XP_KEY:

@@ -169,8 +169,41 @@ const GRASS_ALT_COLOUR: Color = Color(0.5, 0.74, 0.41)
 ## Matte finish for every placeholder surface (no distracting highlights).
 const MATERIAL_ROUGHNESS: float = 0.9
 
+## Rooftop play sign (sizes come from data/markers.json "sign"): data table,
+## fallbacks, and the play triangle on the board.
+const MARKERS_TABLE: String = "markers"
+const FALLBACK_PLAY_ACCENT: Color = Color(0.09, 0.71, 0.69)
+const SIGN_DEFAULTS: Dictionary = {
+	"board_width_ratio": 0.7, "board_max_width": 1.8, "board_height": 0.62, "board_depth": 0.08,
+	"post_height": 0.28, "emblem_colour": "#ffffff", "trim_height": 0.07, "trim_width": 0.12,
+}
+const SIGN_POST_WIDTH: float = 0.07
+const SIGN_EMBLEM_SIZE: float = 0.4
+const SIGN_EMBLEM_DEPTH: float = 0.03
+
+## Ambient vehicles and townsfolk (city/ambient/) are each ONE merged mesh
+## with vertex colours (one draw call per actor). Values of a vehicle's style:
+const VEHICLE_CAR: String = "car"
+const VEHICLE_VAN: String = "van"
+const VEHICLE_BUS: String = "bus"
+## Vehicle detail colours.
+const GLASS_COLOUR: Color = Color(0.62, 0.8, 0.92)
+const WHEEL_COLOUR: Color = Color(0.16, 0.16, 0.18)
+const HEADLIGHT_COLOUR: Color = Color(1.0, 0.95, 0.7)
+const TAIL_LIGHT_COLOUR: Color = Color(0.85, 0.15, 0.15)
+const VEHICLE_ROOF_LIGHTEN: float = 0.25
+## Wheel size and the segment counts used for small low-poly parts.
+const WHEEL_RADIUS: float = 0.09
+const WHEEL_WIDTH: float = 0.08
+const LOW_POLY_SEGMENTS: int = 10
+const LOW_POLY_RINGS: int = 5
+
 ## Shared materials by colour, so thousands of tiles reuse a handful of materials.
 static var _material_cache: Dictionary = {}
+
+## Merged ambient meshes by key (style + colours), shared by every actor
+## that looks the same.
+static var _merged_mesh_cache: Dictionary = {}
 
 
 ## A placeholder building for [param building_id] using its colour, height,
@@ -212,7 +245,24 @@ static func create_building_from_definition(definition: Dictionary) -> Node3D:
 			_add_fountain(root, area, height, colour)
 		_:
 			_add_block(root, area, height, colour)
+	if is_play_building(definition):
+		_add_play_sign(root, area, height)
 	return root
+
+
+## True if [param definition] (a data/buildings.json entry) hosts a
+## mini-game registered in data/minigames.json. Such buildings get the
+## rooftop play sign here and a floating badge in the city
+## ([MinigameMarkers]), so players can spot where to play at a glance.
+static func is_play_building(definition: Dictionary) -> bool:
+	var minigame_id: String = String(definition.get("hosted_minigame", ""))
+	return not minigame_id.is_empty() and not GameData.get_minigame(minigame_id).is_empty()
+
+
+## The shared "play" accent colour (data/markers.json "play_accent_colour").
+static func get_play_accent_colour() -> Color:
+	var hex: String = String(GameData.get_table(MARKERS_TABLE).get("play_accent_colour", ""))
+	return Color.from_string(hex, FALLBACK_PLAY_ACCENT)
 
 
 ## A placeholder furniture piece for [param definition] (a
@@ -568,3 +618,198 @@ static func _road_slab(colour: Color) -> MeshInstance3D:
 	slab.name = "Asphalt"
 	slab.position.y = ROAD_HEIGHT / 2.0
 	return slab
+
+
+# --- Play sign (buildings that host a mini-game) --------------------------------
+
+## Accent-coloured trim around the roof edge (reads from above when zoomed
+## out) and a sign board with a white "play" triangle standing on the
+## front of the roof. Sizes from data/markers.json "sign".
+static func _add_play_sign(root: Node3D, area: Vector2, height: float) -> void:
+	var settings: Dictionary = GameData.get_table(MARKERS_TABLE).get("sign", {})
+	var accent: Color = get_play_accent_colour()
+	var walls: Vector2 = area * BUILDING_FOOTPRINT_FILL
+	var roof_top: float = height + ROOF_THICKNESS
+	var trim_height: float = _sign_value(settings, "trim_height")
+	var trim_width: float = _sign_value(settings, "trim_width")
+	var outer: Vector2 = walls + Vector2.ONE * ROOF_OVERHANG * 2.0
+	for side: float in [-1.0, 1.0]:
+		var front_back: MeshInstance3D = create_box(Vector3(outer.x, trim_height, trim_width), accent)
+		front_back.position = Vector3(0.0, roof_top + trim_height / 2.0, side * (outer.y - trim_width) / 2.0)
+		root.add_child(front_back)
+		var left_right: MeshInstance3D = create_box(Vector3(trim_width, trim_height, outer.y), accent)
+		left_right.position = Vector3(side * (outer.x - trim_width) / 2.0, roof_top + trim_height / 2.0, 0.0)
+		root.add_child(left_right)
+	var board_size: Vector3 = Vector3(
+		minf(walls.x * _sign_value(settings, "board_width_ratio"), _sign_value(settings, "board_max_width")),
+		_sign_value(settings, "board_height"), _sign_value(settings, "board_depth"))
+	var post_height: float = _sign_value(settings, "post_height")
+	var board_z: float = walls.y / 2.0 - board_size.z - trim_width
+	var sign_root: Node3D = Node3D.new()
+	sign_root.name = "PlaySign"
+	sign_root.position = Vector3(0.0, roof_top, board_z)
+	root.add_child(sign_root)
+	for side: float in [-1.0, 1.0]:
+		var post: MeshInstance3D = create_box(Vector3(SIGN_POST_WIDTH, post_height, SIGN_POST_WIDTH), accent.darkened(ROOF_DARKEN))
+		post.position = Vector3(side * board_size.x * 0.35, post_height / 2.0, 0.0)
+		sign_root.add_child(post)
+	var board: MeshInstance3D = create_box(board_size, accent)
+	board.name = "Board"
+	board.position.y = post_height + board_size.y / 2.0
+	sign_root.add_child(board)
+	# A "play" triangle pointing right, on the street side of the board.
+	var triangle: PrismMesh = PrismMesh.new()
+	triangle.size = Vector3(SIGN_EMBLEM_SIZE, SIGN_EMBLEM_SIZE, SIGN_EMBLEM_DEPTH)
+	var emblem: MeshInstance3D = _mesh_instance(triangle, Color.from_string(String(settings.get("emblem_colour", "")), Color.WHITE))
+	emblem.rotation.z = -PI / 2.0
+	emblem.position = Vector3(SIGN_EMBLEM_SIZE * 0.1, board.position.y, board_size.z / 2.0 + SIGN_EMBLEM_DEPTH / 2.0)
+	sign_root.add_child(emblem)
+
+
+static func _sign_value(settings: Dictionary, key: String) -> float:
+	return float(settings.get(key, SIGN_DEFAULTS[key]))
+
+
+# --- Ambient vehicles and townsfolk (one merged mesh each) ------------------------
+
+## One shared material that colours meshes by their vertex colours (used by
+## [method create_vehicle_mesh] and [method create_townsperson_mesh]).
+static func get_vertex_colour_material() -> StandardMaterial3D:
+	const KEY: String = "vertex_colour"
+	if not _material_cache.has(KEY):
+		var material: StandardMaterial3D = StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		material.vertex_color_is_srgb = true
+		material.roughness = MATERIAL_ROUGHNESS
+		_material_cache[KEY] = material
+	return _material_cache[KEY]
+
+
+## A small low-poly vehicle as one mesh (shared/cached per look): style
+## [constant VEHICLE_CAR], [constant VEHICLE_VAN] or [constant VEHICLE_BUS],
+## painted [param body_colour]. Origin on the ground at its centre, front
+## facing +z. Draw it with [method get_vertex_colour_material].
+static func create_vehicle_mesh(style: String, body_colour: Color) -> Mesh:
+	var key: String = "vehicle_%s_%s" % [style, body_colour.to_html()]
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _merge_parts(_vehicle_parts(style, body_colour))
+	return _merged_mesh_cache[key]
+
+
+## Length (front to back, world units) of a vehicle style, for spacing.
+static func get_vehicle_length(style: String) -> float:
+	match style:
+		VEHICLE_VAN:
+			return 1.05
+		VEHICLE_BUS:
+			return 1.45
+	return 0.95
+
+
+## A townsperson (ambient pedestrian) as one mesh, cached per colours:
+## same build as [method create_person] (legs, body, head, eyes, optional
+## hair cap) but merged for speed. Origin at the feet, facing +z.
+static func create_townsperson_mesh(body_colour: Color, hair_colour: Color = Color(0, 0, 0, 0)) -> Mesh:
+	var key: String = "person_%s_%s" % [body_colour.to_html(), hair_colour.to_html()]
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _merge_parts(_person_parts(body_colour, hair_colour))
+	return _merged_mesh_cache[key]
+
+
+static func _vehicle_parts(style: String, body: Color) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	var length: float = get_vehicle_length(style)
+	var width: float = 0.5
+	match style:
+		VEHICLE_VAN:
+			width = 0.52
+			_add_box_part(parts, Vector3(width, 0.42, length), Vector3(0.0, 0.32, 0.0), body)
+			_add_box_part(parts, Vector3(width - 0.06, 0.16, 0.04), Vector3(0.0, 0.43, length / 2.0), GLASS_COLOUR)
+			_add_box_part(parts, Vector3(width + 0.01, 0.13, length * 0.35), Vector3(0.0, 0.43, length * 0.22), GLASS_COLOUR)
+			_add_box_part(parts, Vector3(width + 0.01, 0.06, length * 0.9), Vector3(0.0, 0.24, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN))
+		VEHICLE_BUS:
+			width = 0.56
+			_add_box_part(parts, Vector3(width, 0.5, length), Vector3(0.0, 0.37, 0.0), body)
+			_add_box_part(parts, Vector3(width + 0.01, 0.14, length * 0.84), Vector3(0.0, 0.47, -0.03), GLASS_COLOUR)
+			_add_box_part(parts, Vector3(width - 0.06, 0.2, 0.04), Vector3(0.0, 0.45, length / 2.0), GLASS_COLOUR)
+			_add_box_part(parts, Vector3(width - 0.04, 0.04, length - 0.06), Vector3(0.0, 0.64, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN * 2.0))
+		_:
+			_add_box_part(parts, Vector3(width, 0.2, length), Vector3(0.0, 0.18, 0.0), body)
+			_add_box_part(parts, Vector3(width - 0.06, 0.17, length * 0.5), Vector3(0.0, 0.36, -0.05), GLASS_COLOUR)
+			_add_box_part(parts, Vector3(width - 0.04, 0.04, length * 0.52), Vector3(0.0, 0.46, -0.05), body.lightened(VEHICLE_ROOF_LIGHTEN))
+	for side: float in [-1.0, 1.0]:
+		_add_box_part(parts, Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, length / 2.0 + 0.01), HEADLIGHT_COLOUR)
+		_add_box_part(parts, Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, -length / 2.0 - 0.01), TAIL_LIGHT_COLOUR)
+		for end: float in [-1.0, 1.0]:
+			var wheel: CylinderMesh = CylinderMesh.new()
+			wheel.top_radius = WHEEL_RADIUS
+			wheel.bottom_radius = WHEEL_RADIUS
+			wheel.height = WHEEL_WIDTH
+			wheel.radial_segments = LOW_POLY_SEGMENTS
+			wheel.rings = 1
+			var turned: Basis = Basis(Vector3.BACK, PI / 2.0)
+			parts.append({"mesh": wheel, "colour": WHEEL_COLOUR,
+				"transform": Transform3D(turned, Vector3(side * (width / 2.0 - WHEEL_WIDTH / 3.0), WHEEL_RADIUS, end * length * 0.32))})
+	return parts
+
+
+static func _person_parts(body_colour: Color, hair_colour: Color) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for side: float in [-1.0, 1.0]:
+		_add_box_part(parts, PERSON_LEG_SIZE, Vector3(side * PERSON_LEG_SPACING, PERSON_LEG_SIZE.y / 2.0, 0.0), PERSON_LEG_COLOUR)
+	var body: CapsuleMesh = CapsuleMesh.new()
+	body.radius = PERSON_RADIUS
+	body.height = PERSON_HEIGHT
+	body.radial_segments = LOW_POLY_SEGMENTS
+	body.rings = LOW_POLY_RINGS
+	parts.append({"mesh": body, "colour": body_colour, "transform": Transform3D(Basis(), Vector3.UP * (PERSON_BODY_LIFT + PERSON_HEIGHT / 2.0))})
+	var head_centre: Vector3 = Vector3.UP * (PERSON_BODY_LIFT + PERSON_HEIGHT + PERSON_HEAD_RADIUS * 0.8)
+	var head: SphereMesh = _low_poly_sphere(PERSON_HEAD_RADIUS)
+	parts.append({"mesh": head, "colour": HEAD_COLOUR, "transform": Transform3D(Basis(), head_centre)})
+	if hair_colour.a > 0.0:
+		parts.append({"mesh": head, "colour": hair_colour,
+			"transform": Transform3D(Basis.from_scale(PERSON_HAIR_SCALE), head_centre + Vector3(0.0, PERSON_HAIR_LIFT, -PERSON_HAIR_BACK_SHIFT))})
+	var eye: SphereMesh = _low_poly_sphere(PERSON_EYE_RADIUS)
+	for side: float in [-1.0, 1.0]:
+		parts.append({"mesh": eye, "colour": PERSON_EYE_COLOUR,
+			"transform": Transform3D(Basis(), head_centre + Vector3(side * PERSON_EYE_SPACING, PERSON_EYE_LIFT, PERSON_HEAD_RADIUS * 0.92))})
+	return parts
+
+
+static func _low_poly_sphere(radius: float) -> SphereMesh:
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = LOW_POLY_SEGMENTS
+	sphere.rings = LOW_POLY_RINGS
+	return sphere
+
+
+static func _add_box_part(parts: Array[Dictionary], size: Vector3, centre: Vector3, colour: Color) -> void:
+	var box: BoxMesh = BoxMesh.new()
+	box.size = size
+	parts.append({"mesh": box, "colour": colour, "transform": Transform3D(Basis(), centre)})
+
+
+## Bakes [param parts] ({"mesh": PrimitiveMesh, "transform", "colour"})
+## into one vertex-coloured mesh, so a whole car or person is drawn in a
+## single call instead of one per part.
+static func _merge_parts(parts: Array[Dictionary]) -> ArrayMesh:
+	var tool: SurfaceTool = SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for part: Dictionary in parts:
+		var mesh: Mesh = part["mesh"]
+		var transform: Transform3D = part["transform"]
+		var normal_basis: Basis = transform.basis.inverse().transposed()
+		var arrays: Array = mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for index: int in indices:
+			tool.set_color(part["colour"])
+			tool.set_normal((normal_basis * normals[index]).normalized())
+			tool.add_vertex(transform * vertices[index])
+	tool.index()
+	var merged: ArrayMesh = tool.commit()
+	merged.surface_set_material(0, get_vertex_colour_material())
+	return merged

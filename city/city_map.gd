@@ -156,9 +156,10 @@ func is_road(cell: Vector2i) -> bool:
 
 # --- Catalogue rules ---------------------------------------------------------------
 
-## True if the city level is high enough to build [param building_id].
+## True if the city level is high enough to build [param building_id]
+## (or the debug "unlock everything" cheat is on).
 func is_unlocked(building_id: String) -> bool:
-	return get_unlock_level(building_id) <= GameState.city_level
+	return DebugCheats.ignores_unlock_levels() or get_unlock_level(building_id) <= GameState.city_level
 
 
 ## City level at which [param building_id] unlocks.
@@ -430,6 +431,9 @@ static func _straight_line(from_cell: Vector2i, to_cell: Vector2i) -> Array[Vect
 
 ## Name of the first resource in [param cost] the player can't afford, or "".
 func _first_missing_resource(cost: Dictionary) -> String:
+	# Economy decides affordability (it also knows about debug free costs).
+	if Economy.can_afford(cost):
+		return ""
 	for resource_id: Variant in cost:
 		if GameState.get_resource(String(resource_id)) < int(cost[resource_id]):
 			return String(GameData.get_resource_definition(String(resource_id)).get("name", resource_id))

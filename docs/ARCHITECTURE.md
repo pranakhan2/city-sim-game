@@ -5,7 +5,10 @@
 core/            Autoload singletons and shared code (owned by foundation)
   art/           PlaceholderArt factory (procedural meshes/colours)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
-city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController
+  debug/         DebugMode autoload, DebugRegistry, DebugCheats, DebugPresets, frame stats, log capture
+city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController,
+                 MinigameMarkers (play badges), GamesDirectory (Games list logic)
+  ambient/       AmbientLife: cosmetic cars (CarTraffic) and townsfolk (PedestrianCrowd), RoadLanes, AmbientPopulation
 family/          FamilyController, MemberActor (walking + autonomy), FamilyMember, NeedsLogic
 home/            Home interior: HomeScene, HomeRoomView, HomeDecorator, HomeLayout, HomeComfort, HomeStore
 minigames/
@@ -16,15 +19,19 @@ ui/              HUD, menus, theme, reusable widgets
   theme/         ThemeBuilder (source) + main_theme.tres (generated)
   build/         BuildMenu (catalogue, placement and bulldoze bars)
   building_info/ BuildingInfoCard (tap a building)
+  games/         GamesList (the HUD's "Games" panel)
   family/        MemberCard, FamilyPanel, HappinessChip
   home/          FurnitureMenu (catalogue / placement / selection bars), ComfortPanel
+  splash/        SplashScreen (boot logo animation, played over the main menu) + boot_splash.png (generated)
+  main_menu/     Main menu, MenuBackdrop (3D town behind it), AboutPanel, SaveSummary
   settings/      SettingsPanel (main menu overlay), GameSettings (device preferences)
   onboarding/    Onboarding autoload (first-time guide progress), OnboardingHint (bubble + next-goal chip), NextGoal
   toast/         Toast (brief messages)
-  widgets/       CostRow, LockIcon, SafeArea
-data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture, onboarding)
+  debug/         Debug overlay: DebugOverlay, DebugBugButton, DebugPanel, DebugPerfReadout + sections/ (built-in tabs)
+  widgets/       CostRow, LockIcon, SafeArea, MinigameIcon (procedural mini-game badges), GameLogo (procedural logo), ButtonJuice (hover/press scale)
+data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture, onboarding, main_menu, markers, ambient)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
-tools/           run_tests.sh, screenshot.sh, build_theme.gd
+tools/           run_tests.sh, screenshot.sh, build_theme.gd, build_boot_splash.gd
 docs/            DESIGN, ARCHITECTURE, BALANCE (economy assumptions and tuning notes)
 ```
 
@@ -38,6 +45,7 @@ docs/            DESIGN, ARCHITECTURE, BALANCE (economy assumptions and tuning n
 | `SaveManager`| Serialises `GameState` to `user://save.json`; loads at startup; autosaves on change (debounced 2 s), on window close and when the app is backgrounded. Versioned format. |
 | `SceneRouter`| Switches between menus, city, home interior and mini-games with a fade; remembers where to return after a mini-game; hands context to the home scene; adapts the UI base size to portrait/landscape. |
 | `Onboarding` | (`ui/onboarding/onboarding_controller.gd`) First-time guide progress: current step, completion on EventBus events, step rewards, skip. Draws nothing; see "Onboarding" below. |
+| `DebugMode`  | (`core/debug/debug_mode.gd`) Playtest tools: the bug button and debug panel in every scene, once switched on. Off = nothing created or processed. See "Debug mode" below. |
 
 Costs and rewards are `Dictionary` values keyed by resource id:
 `{"coins": 100, "materials": 5}`. Resource ids: `coins`, `materials`, `supplies`
@@ -127,7 +135,9 @@ presses never move the camera.
 - `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
 - `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground, front (door) facing +z; the definition's `style` picks the look (`block`, `house`, `shop`, `park`, `plaza`, `tree`, `bench`, `flowers`, `fountain`, `road`)
 - `create_road_piece(connections: int) -> Node3D` - one road cell; `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
-- `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working
+- `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working (not used on play buildings: their badge shows it)
+- `is_play_building(definition) -> bool` - hosts a mini-game registered in `minigames.json`; such buildings get a **rooftop play sign** (accent-coloured roof trim + a sign board with a white "play" triangle, sizes in `data/markers.json` "sign") added by `create_building*`; `get_play_accent_colour()` (the shared "play" colour, `markers.json`)
+- Ambient actors, each ONE merged vertex-coloured mesh (one draw call), cached per look: `create_vehicle_mesh(style, colour) -> Mesh` (`VEHICLE_CAR` / `VEHICLE_VAN` / `VEHICLE_BUS`; origin on the ground, front +z), `get_vehicle_length(style)`, `create_townsperson_mesh(body, hair = transparent) -> Mesh` (same build as `create_person`), `get_vertex_colour_material()`
 - `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
 - `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head
 - `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
@@ -156,6 +166,7 @@ Treat returned records as read-only.
 - Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`,
   `get_serves(building) -> Dictionary` (**use this, not the definition's "serves"**: the family house's comes from its furniture via `HomeStore.get_home_serves()`), `refresh_home_serves()` (re-read the home; done on load), `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
 - Picking: `pick_building(ray_origin, ray_direction) -> Dictionary` - first non-road building whose box (`get_building_pick_box(building) -> AABB`: footprint x data height + `PICK_ROOF_ALLOWANCE`) the ray hits. City taps, bulldoze selection and "Send to" use it, so tapping a roof picks that building rather than the ground cell behind it.
+- Unlock and cost checks honour the debug cheats (`DebugCheats`, see "Debug mode").
 - Rules: `can_place(building_id, cell, rotation = 0) -> CityGrid.PlacementCheck` (`.ok`, `.reason`; checks bounds, overlap, buildable, unlock level, cost - a missing road is allowed, it just shows a warning), `place(building_id, cell, rotation = 0) -> bool` (spends via Economy, grants `build_xp`), `can_move(origin, new_cell, new_rotation)`, `move_building(origin, new_cell, new_rotation) -> bool` (free), `get_remove_refusal(building) -> String` (`""` = removable), `get_refund(building) -> Dictionary`, `remove(cell) -> bool` (refund = cost x `refund_ratio`)
 - Catalogue: `is_unlocked(id)`, `get_unlock_level(id)`, `is_buildable(id)`, `get_cost(id)`, `get_categories() -> Array[Dictionary]`, `get_catalogue(category) -> Array[Dictionary]`
 - `get_grid() -> CityGrid` for read-only queries (e.g. `get_road_neighbour_mask`, `get_footprint_cells`, `get_door_position`).
@@ -185,9 +196,80 @@ CameraRig, so its `_unhandled_input` runs first); everything else reaches
 CameraRig. Only `InputEventScreenTouch/Drag` drive world taps, so a touch is
 never handled twice (the emulated mouse copy is ignored).
 
+### Finding mini-games in the city
+Play buildings (`PlaceholderArt.is_play_building`) stand out three ways:
+- **Rooftop play sign** (PlaceholderArt, see above) in the shared accent colour.
+- **Floating badges** (`MinigameMarkers`, `city/minigame_markers.gd`, node in
+  the city scene): a billboard map-pin over each play building with its
+  mini-game's icon. Icons are drawn by `MinigameIcon`
+  (`ui/widgets/minigame_icon.gd`; a Control for UI, or the static
+  `draw_badge` / `draw_pin_badge` from any CanvasItem) and baked once per icon
+  and state into mipmapped textures. States: playable (bright, bobbing),
+  locked (full game: grey + padlock), no road (amber ring + "!" - CityView
+  then draws no separate "!"). Size eases from `pixels_near` to `pixels_far`
+  (UI pixels, `data/markers.json` "marker") with camera distance, so badges
+  stay readable when zoomed out and never dominate up close. Drawn without
+  depth test (over buildings) under all UI. API: `setup(map, rig)`,
+  `pick(screen_position) -> Dictionary` (building whose badge is there; `{}`
+  in build mode), `set_build_mode(active)` (fade to `build_mode_alpha`),
+  `set_hidden_origin(origin)` (building being moved), `rebuild()` (automatic
+  on `map_changed` and unlock changes). Not physics-pickable: city.gd asks
+  `pick` from its tap handler (build -> family -> badge -> building box), so a
+  badge tap opens the building card exactly once on mouse and touch.
+- **Games list**: the HUD's accent-coloured **Games** button opens
+  `GamesList` (`ui/games/games_list.gd`, display only, signals `go_pressed(id)`,
+  `action_pressed(id)`, `closed`) filled from `GamesDirectory`
+  (`city/games_directory.gd`, plain object over CityMap): per registered
+  mini-game its icon, title and status - "Play now at the Corner Café",
+  "The Library needs a road to open", "Build the Market Hall first - unlocks
+  at level 3" / "- needs 300 coins, 20 materials", "Full game only". Buttons:
+  **Go** (placed hosts; "Go (3)" when there are several) flies the camera to
+  the host nearest the view and opens its card - pressing Go again while
+  still there cycles to the next copy; **Play** starts the game directly
+  (needs a road-connected host and the unlock); **Build** starts placing the
+  host building (when unlocked and affordable). The list refreshes on money,
+  level, unlock and map changes and closes on a world tap or build mode.
+
+### Ambient life (`city/ambient/`)
+Purely cosmetic cars and townsfolk. `AmbientLife` (node in the city scene,
+created by city.gd with `setup(map, family_positions_callable)`) owns
+`CarTraffic` and `PedestrianCrowd` and moves them all from its own
+`_process` (one loop per kind, no per-actor scripts, no physics bodies,
+one merged mesh per actor). Nothing is saved: every time the city opens the
+town is filled straight away (people already mid-walk), then topped up.
+- Population (`AmbientPopulation`, node-free, tested): per kind
+  `per_road_cell x road cells + per_building x road-connected buildings +
+  per_level x (level - 1)`, capped at `max`, none below `min_road_cells`. A
+  fractional target becomes an occasional visitor. All in `data/ambient.json`
+  (also the master `enabled` switch and `cast_shadows`).
+- Roads (`RoadLanes`, node-free, tested): built from `CityGrid` road cells on
+  every `map_changed`. **Cars keep to the right-hand side** (`lane_offset`
+  right of the centre line); lane polylines per (entry, exit) direction are
+  precomputed and cached (tight right turns, wide left turns, U-turn loops at
+  dead ends). Exits: never straight back except at dead ends; a road that
+  runs into the district edge leads out of town.
+- Cars (`CarTraffic`): appear by pulling out of a building's entrance (homes,
+  shops, fun) or driving in from a road leaving the district, drive
+  `trip_cells` cells choosing random turns (straight favoured), then pull into
+  a building or drive out of town, growing/shrinking as they appear and go.
+  They slow for corners, keep `gap` behind the car ahead in their lane, brake
+  for people (townsfolk and family members) in their lane, and take turns in
+  junctions / dead ends (one car at a time). After `give_up_wait_seconds` of
+  waiting a car ignores all that briefly, so traffic can never jam.
+- Townsfolk (`PedestrianCrowd`): smaller, muted, no family hair colours, no
+  bubbles, never tappable. They step out of a building, walk the pavement edge
+  (`RoadLanes.sidewalk_waypoints`, routes from `CityMap.find_path`), linger
+  by benches / parks / fountains / flower beds or window-shop, then go into a
+  shop or home.
+- Map changes: a car whose road or way ahead is removed shrinks away; people
+  whose route or destination vanished re-plan from the nearest road (or fade
+  away if stranded). Build mode carries on regardless; nothing here takes input.
+- Cost (measured, 24x24 district almost filled: 18 cars + 26 people): ~0.33 ms
+  of script per frame; +10-20 draw calls on screen.
+
 ### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
 Resource chips, level + xp bar, Menu button; updates itself from EventBus.
-- `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the top-right group
+- `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the action group (in the order added), left of the level chip and Menu. When the buttons + level chip + Menu don't fit the screen width (portrait), the level chip and Menu move onto their own row instead of overflowing.
 - `add_status_control(control)` - append a compact widget to the resource bar (used by the family happiness chip)
 - `get_bottom_edge() -> float` - y of the bar's bottom (it wraps in portrait), for placing panels below it
 - Keeps clear of notches / system bars using `SafeArea.get_insets(viewport)` (`ui/widgets/safe_area.gd`; checked on mobile and full-screen windows, 0 elsewhere)
@@ -337,18 +419,156 @@ A light, skippable first-time guide, then a permanent "next goal" chip.
   A save without the section but with xp counts as finished (no tour for
   existing players).
 
+## Boot, splash and main menu
+- Engine boot: `application/boot_splash/bg_color` is the splash's navy and
+  `show_image` is off, so native builds go straight from a navy screen into
+  the animated splash. `boot_splash/image` (`ui/splash/boot_splash.png`,
+  made by `tools/build_boot_splash.gd`) is still exported: the web preset's
+  `html/head_include` CSS shows it, with a themed progress bar, on the HTML
+  loading screen while the wasm downloads.
+- `run/main_scene` is the main menu. The first time it opens in a run (and
+  only when it is the boot scene: `SplashScreen.should_play`) it adds a
+  `SplashScreen` on top: the `GameLogo` builds itself (~2 s), then glides
+  onto the menu's own logo while the navy fades out. Any click / tap / key
+  / gamepad button skips. A static flag stops it replaying when the player
+  returns from the city. Skipping counts as the web audio-unlock gesture
+  (AudioManager listens in `_input`, before the GUI).
+- `MenuBackdrop` (Node3D under the menu) draws a read-only town with
+  `CityGrid` + `PlaceholderArt` (no CityMap/CityView, so the menu can never
+  write to the save): the player's city if the save has at least
+  `own_city_min_buildings` non-road buildings, otherwise the island diorama
+  from `data/main_menu.json` with the family strolling. The menu passes the
+  screen area left free by the UI to `frame_area(rect)`; the orbiting camera
+  zooms and offsets (`h_offset`/`v_offset`) so the town sits there.
+- Layout: landscape = logo + buttons in a left column over a cream scrim;
+  portrait = logo top, buttons bottom, town between. Primary button is
+  Continue (with `SaveSummary.describe()`) or New Game; secondary buttons
+  use the `SecondaryButton` theme variation and `ButtonJuice`.
+- `GameInfo` (`core/game_info.gd`) is the one place that reads the title
+  (`application/config/name`) and version (`application/config/version`).
+
 ## Settings
 `SettingsPanel` (main menu) offers rotate speed, invert rotation and
 "Reset save..." (confirmation, then `SaveManager.start_new_game()`).
 Preferences live in `user://settings.cfg` via `GameSettings` (static),
 separate from the save so a reset keeps them; scenes call
-`GameSettings.apply_to_camera(rig)`.
+`GameSettings.apply_to_camera(rig)`. Debug mode keeps its preferences in the
+same file's `[debug]` section (`get_debug_setting` / `has_debug_setting` /
+`set_debug_setting`). The old "Full game unlocked (playtest switch)" moved
+to the debug panel (Economy tab).
+
+## Debug mode (`core/debug/`, `ui/debug/`)
+Playtest tools reachable in **release and web builds** but invisible to
+normal players. `DebugMode` (autoload) owns the on/off state; while off it
+creates nothing, processes nothing and draws nothing (registering controls
+only stores a few callables).
+
+Switching on: automatically in debug (editor) builds when the game's main
+scene boots (never for boot scenes under `res://tools/` or `res://tests/`, so
+screenshots and tests stay clean); **7 quick taps on the main menu's version
+label** (`DebugMode.attach_unlock_gesture(label)`, the one hook in
+`main_menu.gd`; adds a 96x64 transparent tap area; taps go through
+`MinigamePointer`, so each finger/mouse press counts once); `?debug=1` in the
+web page URL (`?debug=0` forces off; read with `JavaScriptBridge`, guarded by
+`OS.has_feature("web")`; may not reach a game hosted in an iframe, hence the
+gesture); `-- --debug-mode` / `-- --no-debug-mode` on the command line. The
+gesture and the panel's "Turn debug mode off" are remembered in
+`settings.cfg`; URL and command line only last for that run. Startup logs
+`DebugMode: on (<reason>)`.
+
+What it draws (`DebugOverlay`, CanvasLayer 128 - above the scene fade - under
+the autoload, so it survives scene changes; processes while paused; its
+animations ignore `Engine.time_scale`): a draggable bug button
+(`DebugBugButton`, remembers its position as a share of the screen, clamped
+to the safe area, hidden while the panel is open), the panel
+(`DebugPanel`: right-hand column in landscape, bottom sheet in portrait;
+tabs, scrolling content, 48 px targets; swallows every tap on it while the
+rest of the screen stays playable), the compact perf readout
+(`DebugPerfReadout`, mouse-transparent, any corner) and short messages.
+F3 or backquote toggles the panel.
+
+Public API (besides the registry below): `is_enabled()`,
+`set_enabled(on, remember = true)`, signal `enabled_changed(enabled)`,
+`toggle_panel()`, `is_panel_open()`, `show_message(text)`,
+`set_game_speed(scale)` / `get_game_speed()` / `step_frame()` (Engine.time_scale;
+while paused a scene fade still runs so navigation never hangs),
+`set_game_ui_hidden(hidden)` (hides the current scene's CanvasLayers),
+`set_audio_muted(muted)` (master bus), `share_text(text) -> bool` (prints, and
+copies where possible - call from a press), `replace_game_state(state)`
+(load a state dictionary, save, open the city), `reload_state_in_place()`,
+`frame_stats` (`DebugFrameStats`, real-time frame times), `get_log_entries()`
+(last 50 warnings/errors, captured by a `Logger` added only while on).
+
+Cheats are consulted through **one query point**, `DebugCheats` (static,
+`core/debug/debug_cheats.gd`): `ignores_unlock_levels()` (used by
+`CityMap.is_unlocked` and `HomeStore.is_unlocked`) and `ignores_costs()`
+(used by `Economy.can_afford` / `Economy.spend`; CityMap's and HomeStore's
+affordability checks go through Economy). Never write `if debug:` checks
+elsewhere - add a query to DebugCheats. Cheats reset when debug mode turns
+off and are not saved.
+
+`DebugPresets` (static) builds test saves as `GameState.to_save_dict()`
+dictionaries - fresh game, small town (level 2), big city (level 6),
+end game (level 8, rich) - laying buildings out on a scratch `CityGrid` with
+the real data, so they stay valid when data changes (smoke-tested).
+
+### Adding your own debug controls (the registry)
+Any system can add a tab or controls without touching `ui/debug/`. All
+calls are cheap and safe while debug mode is off; registering the same
+section title / control label again replaces it.
+
+- `DebugMode.register_section(title, builder = Callable(), order = 100, visible_when = Callable())` -
+  creates/updates a tab. `builder(container: VBoxContainer)` (optional) adds
+  custom controls after the registered entries each time the tab is shown;
+  `visible_when() -> bool` hides the tab when it does not apply. Built-in tabs
+  use orders 10-70.
+- `DebugMode.register_action(section, label, on_pressed)` - a button.
+- `DebugMode.register_toggle(section, label, getter, setter)` - `getter() -> bool`, `setter(bool)`.
+- `DebugMode.register_slider(section, label, min, max, step, getter, setter)` - applied on release.
+- `DebugMode.register_info(section, label, getter)` - a live line, `getter() -> String`.
+- `DebugMode.unregister_section(title)`.
+- Builders can use `DebugPanel.make_button`, `make_button_row`,
+  `make_confirm_button` (second tap confirms), `make_label`, `make_heading`,
+  and `DebugPanel.add_live_label(container, getter)` /
+  `add_refresher(container, callable)` for values that change.
+
+Toggles, sliders and info lines are re-read four times a second while shown.
+Register either from your own code (e.g. in `_ready`) or with a provider
+script listed in `DebugMode.PROVIDER_SCRIPTS`, whose
+`static func register_debug_controls() -> void` runs the first time debug
+mode turns on (that is how the built-in tabs in `ui/debug/sections/` and
+`family/family_debug.gd` load, so they cost nothing for normal players).
+
+```gdscript
+## family/family_debug.gd (shortened)
+static func register_debug_controls() -> void:
+    DebugMode.register_section("Family", Callable(), 70)
+    DebugMode.register_action("Family", "All needs full", set_all_needs.bind(100.0))
+    DebugMode.register_slider("Family", "Hunger (everyone)", 0.0, 100.0, 1.0,
+        average_need.bind("hunger"), func(value: float) -> void: set_need("hunger", value))
+    DebugMode.register_toggle("Family", "Fast ageing", func() -> bool: return _fast,
+        func(on: bool) -> void: _fast = on)   # e.g. for the family rework
+```
+
+Built-in tabs: **Perf** (readout toggle and corner, live numbers + graph,
+"Copy / log snapshot"), **Time** (pause, 1x/2x/5x/20x, step a frame),
+**Economy** (full-game unlock, unlock all, free building, set level,
++/- resources, +xp), **Games** (play any mini-game ignoring locks; inside one:
+score/thresholds, Win 1/2/3 stars through `finish()` with
+`DebugMinigameSection.score_for_stars`, quit), **Save** (save, reload, reset,
+presets, export/import JSON), **Misc** (hide game UI, hide debug UI 5 s, mute,
+skip/restart onboarding, build/device info, log, turn off), **Family**
+(`family/family_debug.gd`: all needs full/low/empty, one need for everyone,
+everyone home - the family rework should replace this file).
 
 ## UI theme
 `ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
 Theme > Custom), generated from `ui/theme/theme_builder.gd`
 (`godot --headless --path . -s tools/build_theme.gd`). Type variations:
-`HeaderLarge`, `HeaderMedium`, `Caption` (Label) and `AccentButton` (Button).
+`HeaderLarge`, `HeaderMedium`, `Caption` (Label), `AccentButton` and
+`SecondaryButton` (cream, dark text; Button). Dialogs: the Window
+`embedded_border` stylebox is the visible frame and grows upwards by
+`title_height` (expand margin) so the title sits inside it.
 Default buttons are ~64 px tall.
 
 Portrait support: the base size is 1280x720; when the window is taller than
@@ -373,6 +593,8 @@ complete template.
 - Optionally override `_stop_game()` (called on finish and on quit) to stop timers.
 - Also available: `start_round()`, `quit_round()`, `is_round_active`, `last_result`,
   signals `round_started`, `round_finished(result)`.
+- Optionally override `get_current_score() -> int` (default -1) so tools such
+  as the debug panel can show the live score.
 - The base adds a pause button (top-right, also Esc/back and auto-pause on
   app background) that pauses the tree; your nodes stop automatically.
 - Continue/Quit: when opened via SceneRouter, returns to the previous scene
@@ -402,6 +624,8 @@ documented `_example_entry`.
 | `family.json` | Starting family: surname, default_start_need, members (id, name, colour, hair_colour, scale, trait, start_needs) and traits (name, description, decay_multipliers). |
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
 | `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
+| `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
+| `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane / pavement offsets, spacing, trip lengths, styles and colours. |
 | `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 
 ## City ↔ family contract

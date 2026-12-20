@@ -19,8 +19,7 @@ Milestone 1 (Foundation): core systems, save/load, economy, camera, HUD, main
 menu, shared mini-game framework.
 Milestone 2 (City builder): grid city with roads, 20 buildings over levels
 1-8, build catalogue with placement ghost, road painting, bulldoze/move,
-building info cards that launch hosted mini-games. Debug builds show a
-**+Reward** button in the city HUD.
+building info cards that launch hosted mini-games.
 Milestone 3 (Family): the Pebblebrooks (Ada, Rowan and Pip) live in the
 city. Their five needs fall slowly while the city is open; they walk the
 roads to buildings that help, show a thought bubble ("Food?") when nothing
@@ -44,14 +43,30 @@ the Market Hall"). The free level cap is shown on the level chip, full-game
 mini-games explain why they are locked, level-ups earned in a mini-game are
 announced back in the city, and the economy was retuned (see
 [docs/BALANCE.md](docs/BALANCE.md)).
+City life and finding games: buildings that host a mini-game wear a
+turquoise rooftop play sign and a floating badge with the game's icon
+(bobbing when playable, greyed with a padlock when it needs the full game,
+amber with "!" when it has no road); tap the badge to open the building.
+The **Games** button on the HUD lists every mini-game - Play it, **Go**
+to where it is hosted (again to cycle through copies), or Build its host
+first. Little cars (keeping to the right) and townsfolk now bustle round
+the roads, more as the town grows; they are purely decoration.
 
 ## Running
 ```sh
-godot --path .            # run the game (opens the main menu)
+godot --path .            # run the game (splash, then the main menu)
 godot -e --path .         # open the editor
 ```
 Run any scene on its own (e.g. a mini-game) with
 `godot --path . res://minigames/example/example_minigame.tscn`.
+
+The game opens on a short animated splash (tap, click or press any key to
+skip) whose logo glides into the main menu. The menu shows a slowly
+circling 3D town - your own city once it has a few buildings, otherwise a
+little island town - with **Continue** (and a summary of your save) or
+**New Game**, plus Settings, About (how to play, controls, credits,
+version) and Quit on desktop. The working title and version live only in
+`project.godot` (`application/config/name` / `config/version`).
 
 Controls in the city: drag to pan, pinch / mouse wheel / `+` `-` to zoom,
 two-finger twist / right-drag / `Q` `E` to rotate, `WASD` or arrows to pan.
@@ -62,11 +77,53 @@ backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
 Tap a family member for their card; **Send to...** then tap a building to
 send them there; **Follow** keeps the camera on them (drag the map to stop).
 A building's card lists who is inside - tap a name for their card.
+**Games** lists every mini-game with Play / Go / Build.
 
 In the home: drag to pan, pinch / wheel to zoom. **Decorate** opens the
 furniture catalogue; tap a spot, then tap the item again (or press Buy).
 Tap a placed item to Move, Rotate or Sell it (half the cost back).
 **Back to city** returns.
+
+## Debug mode
+A hidden playtest toolbox that works in every build, including the web
+release and on phones. Normal players never see it.
+
+**Turning it on**
+- Tap the version number (bottom-right of the main menu, e.g. "v0.1.0")
+  **7 times quickly**. A "Debug mode on" message appears with a small red
+  bug button. This is remembered on that device. Works with touch and mouse,
+  and inside the hosted (iframe) playtest page.
+- Web: add `?debug=1` to the page address (only for that visit; `?debug=0`
+  forces it off). This may not work when the game is embedded in another page.
+- Desktop: `godot --path . -- --debug-mode` (or `--no-debug-mode`).
+- It is on by default when running from the editor (debug builds).
+
+**Using it**: tap the bug (drag it anywhere; it remembers where) or press
+F3 / backquote. The panel has tabs:
+- **Perf** - an on-screen readout (FPS, frame time average and worst,
+  draw calls, objects, primitives, nodes, memory, frame-time graph) that
+  stays up with the panel closed, and **Copy / log snapshot**, which prints
+  one block of numbers to the console (the browser console on the web) and
+  copies it where the browser allows - paste it into a bug report. Static
+  memory shows "n/a" in release / web builds.
+- **Time** - pause, 1x, 2x, 5x, 20x, and step one frame while paused.
+- **Economy** - add/remove coins, materials and supplies, add xp, set the
+  city level, full-game unlock (replaces the old Settings switch), unlock
+  all buildings and furniture, free building.
+- **Games** - play any mini-game straight away (locks ignored). Inside a
+  mini-game: live score and star thresholds, **Win 1/2/3 stars** (pays the
+  real rewards) and quit.
+- **Save** - save, reload, reset, test saves (fresh game, small town level 2,
+  big city level 6, end game level 8), export the save as JSON (console,
+  clipboard and a text box) and import pasted JSON. Anything that replaces
+  your game asks for a second tap.
+- **Misc** - hide the game UI for screenshots, hide the debug UI for 5 s,
+  mute all audio, skip / restart the first-time guide, build and device
+  info, the last 50 warnings and errors, and **Turn debug mode off**.
+- **Family** - set needs high, low or per need, send everyone home.
+
+Other systems can add their own tabs and controls - see "Debug mode" in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Testing
 ```sh
@@ -83,26 +140,37 @@ tools/screenshot.sh res://city/city.tscn screenshots/city.png
 tools/screenshot.sh res://ui/main_menu/main_menu.tscn screenshots/menu_phone.png 720x1280
 ```
 Uses `xvfb-run` and software OpenGL, so it works on a headless machine.
+(The splash only plays when the menu is the boot scene, so menu
+screenshots show the finished menu.)
 `screenshots/` is git-ignored.
 
 ## Folder map
 ```
-core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManager, SceneRouter
+core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManager, SceneRouter, DebugMode
+  debug/           Debug mode: on/off, control registry, cheats, test-save presets
   art/             PlaceholderArt - procedural placeholder meshes (swap for real art later)
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch
-city/              City scene: grid rules, CityMap API, view, build tools
+city/              City scene: grid rules, CityMap API, view, build tools, play badges, Games list logic
+  ambient/         Cosmetic cars and townsfolk (lanes, population scaling, traffic, crowd)
 family/            Family: needs rules, members, walking characters, controller
 home/              Home interior: furniture grid and comfort rules, room view, decorating
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
-ui/                Theme, HUD, main menu, settings, build menu, home menus, info card, toast, widgets
+ui/                Theme, HUD, splash, main menu, settings, build menu, Games list, home menus, info card, toast, widgets
   onboarding/      First-time guide (Onboarding autoload, hint bubble, next-goal chip)
-data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture, onboarding
+  debug/           Debug overlay: bug button, panel and its tabs, perf readout
+data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture, onboarding, markers, ambient
 tests/             Smoke tests + tiny test framework
-tools/             run_tests.sh, screenshot.sh, build_theme.gd
+tools/             run_tests.sh, screenshot.sh, build_theme.gd, build_boot_splash.gd
 docs/              Design, architecture and balance notes
 ```
 
 ## Changing the UI theme
 Edit the constants in `ui/theme/theme_builder.gd`, then regenerate:
 `godot --headless --path . -s tools/build_theme.gd`.
+
+## Changing the logo or the game's name
+The logo is drawn in code (`ui/widgets/game_logo.gd`) and reads the title
+from `application/config/name`. After changing either, regenerate the boot
+splash image (also the web build's loading screen):
+`xvfb-run -a godot --path . --rendering-driver opengl3 -s tools/build_boot_splash.gd`.

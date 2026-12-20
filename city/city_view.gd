@@ -1,6 +1,6 @@
 ## Draws the city from [CityMap]: the district ground, every building, road
 ## pieces that join their neighbours, and a "!" over buildings that need a
-## road but have none.
+## road but have none (play buildings show that on their badge instead).
 ##
 ## Purely a view - it never changes the map. It redraws (at most once per
 ## frame) whenever the map emits [signal CityMap.map_changed]. All meshes
@@ -87,7 +87,9 @@ func _create_visual(building: Dictionary) -> Node3D:
 	var visual: Node3D = PlaceholderArt.create_building(building["id"])
 	visual.position = _city_map.get_building_world_centre(building)
 	visual.rotation.y = building_rotation_radians(building["rotation"])
-	if not _city_map.is_connected_to_road(building):
+	# Play buildings show "no road" on their floating badge instead
+	# ([MinigameMarkers]), so there is never a "!" on top of a badge.
+	if not _city_map.is_connected_to_road(building) and not PlaceholderArt.is_play_building(_city_map.get_definition(building)):
 		var marker: Node3D = PlaceholderArt.create_warning_marker()
 		var height: float = float(_city_map.get_definition(building).get("height", PlaceholderArt.DEFAULT_BUILDING_HEIGHT))
 		marker.position.y = height + ROOF_ALLOWANCE + WARNING_MARKER_GAP

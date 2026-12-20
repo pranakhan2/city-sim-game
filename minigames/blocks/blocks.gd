@@ -126,6 +126,11 @@ func get_star_thresholds() -> Array[int]:
 	return BlocksTuning.STAR_THRESHOLDS
 
 
+## The round's score so far (shown by the debug panel).
+func get_current_score() -> int:
+	return _round.score if _round != null else -1
+
+
 func _start_game() -> void:
 	_flow_token += 1
 	_end_drag_immediately()

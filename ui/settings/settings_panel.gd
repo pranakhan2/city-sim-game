@@ -38,7 +38,6 @@ const SFX_VOLUME_TEXT: String = "Sound effects: %d%%"
 const CAMERA_HEADING: String = "Camera"
 const SENSITIVITY_TEXT: String = "Rotate speed: %d%%"
 const INVERT_TEXT: String = "Invert camera rotation"
-const FULL_GAME_TEXT: String = "Full game unlocked (playtest switch)"
 const SAVE_HEADING: String = "Saved game"
 const RESET_TEXT: String = "Reset save..."
 const RESET_DONE_TEXT: String = "Your town has been reset."
@@ -55,8 +54,6 @@ var _sfx_label: Label
 var _sensitivity_slider: HSlider
 var _sensitivity_label: Label
 var _invert_check: CheckButton
-## Temporary playtest switch for the one-time full-game unlock (see _build_playtest_section).
-var _full_game_check: CheckButton
 var _status_label: Label
 var _confirm_dialog: ConfirmationDialog
 ## Holds the rows so the panel scrolls when the screen is too short for it.
@@ -86,7 +83,6 @@ func _ready() -> void:
 	_add_label(rows, TITLE_TEXT, &"HeaderMedium").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_sound_section(rows)
 	_build_camera_section(rows)
-	_build_playtest_section(rows)
 	_build_save_section(rows)
 	var close_button: Button = Button.new()
 	close_button.text = CLOSE_TEXT
@@ -106,7 +102,6 @@ func open() -> void:
 	_sensitivity_slider.set_value_no_signal(GameSettings.get_rotate_sensitivity())
 	_update_sensitivity_label(_sensitivity_slider.value)
 	_invert_check.set_pressed_no_signal(GameSettings.get_invert_rotation())
-	_full_game_check.set_pressed_no_signal(GameState.full_game_unlocked)
 	_status_label.hide()
 	show()
 	_fit_to_screen.call_deferred()
@@ -178,17 +173,6 @@ func _build_camera_section(rows: VBoxContainer) -> void:
 	_invert_check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_invert_check.toggled.connect(GameSettings.set_invert_rotation)
 	rows.add_child(_invert_check)
-
-
-## PLAYTEST ONLY: lets testers switch the full-game unlock on and off until the
-## real one-time store purchase exists. Remove this section when the purchase
-## flow is implemented. The flag is stored in the save, so it resets with it.
-func _build_playtest_section(rows: VBoxContainer) -> void:
-	_full_game_check = CheckButton.new()
-	_full_game_check.text = FULL_GAME_TEXT
-	_full_game_check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_full_game_check.toggled.connect(GameState.set_full_game_unlocked)
-	rows.add_child(_full_game_check)
 
 
 func _build_save_section(rows: VBoxContainer) -> void:

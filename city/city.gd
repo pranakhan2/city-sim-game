@@ -3,13 +3,17 @@
 ## Node layout (most created here in code; CameraRig and Hud come from city.tscn):
 ## - [CityMap]  ("Map")       grid + rules, mirrors GameState.buildings
 ## - [CityView] ("World")     draws ground, buildings, roads, warnings
+## - [MinigameMarkers]         floating badges over buildings that host a mini-game
+## - [AmbientLife]             cosmetic cars and townsfolk
 ## - [BuildController]         build / bulldoze tools and the ghost preview
 ## - [FamilyController] ("Family") the family's characters, needs and cards
-## - [BuildMenu], [BuildingInfoCard], [Toast]   UI layers
+## - [BuildMenu], [BuildingInfoCard], [GamesList], [Toast]   UI layers
 ##
 ## This script itself only routes: HUD buttons, world taps (to build mode
-## first, then the family - members and "Send to" - otherwise the building
-## info card), the info card's Play button (SceneRouter.start_minigame),
+## first, then the family - members and "Send to" - then mini-game badges,
+## otherwise the building info card), the HUD's Games list (Go flies to a
+## host building and opens its card, Play starts the game, Build jumps to
+## placing the host), the info card's Play button (SceneRouter.start_minigame),
 ## its "Enter home" button on the family house (SceneRouter.go_to_home),
 ## its list of who is inside (each name opens the member card) and
 ## level-up announcements. It also keeps whatever a bottom panel is about
@@ -26,14 +30,20 @@ const SUN_ROTATION_DEGREES: Vector3 = Vector3(-55.0, 35.0, 0.0)
 ## Camera may pan this many cells beyond the district edge.
 const PAN_MARGIN_CELLS: float = 2.0
 
-## Reward profile the debug button grants (3-star payout).
-const DEBUG_REWARD_PROFILE: String = "debug"
-const DEBUG_REWARD_STARS: int = 3
-
 ## HUD button labels.
 const BUILD_TEXT: String = "Build"
 const BUILD_DONE_TEXT: String = "Done"
-const DEBUG_REWARD_TEXT: String = "+Reward"
+const GAMES_TEXT: String = "Games"
+
+## The Games button wears the play accent colour (like the rooftop signs
+## and badges): lighter when hovered, darker when pressed.
+const GAMES_BUTTON_HOVER_LIGHTEN: float = 0.12
+const GAMES_BUTTON_PRESSED_DARKEN: float = 0.15
+
+## "Go" cycles to the next host only while the camera is still within
+## this distance (world units) of the last one; otherwise it picks the
+## nearest again.
+const GO_CYCLE_RADIUS: float = 3.0
 
 ## Info card text.
 const SERVES_PREFIX: String = "Helps with: "
@@ -76,6 +86,15 @@ var _toast: Toast
 var _family: FamilyController
 var _build_button: Button
 var _hint: OnboardingHint
+var _markers: MinigameMarkers
+var _ambient: AmbientLife
+var _games_list: GamesList
+var _games_button: Button
+var _games: GamesDirectory
+
+## Mini-game id -> the host building "Go" last flew to, so another Go
+## while the camera is still there cycles to the next copy.
+var _last_go_hosts: Dictionary = {}
 
 ## Building whose info card is open ({} if none).
 var _info_building: Dictionary = {}
@@ -103,8 +122,8 @@ func _ready() -> void:
 	EventBus.city_level_changed.connect(_on_city_level_changed)
 	_build_button = _hud.add_action_button(BUILD_TEXT, _on_build_pressed)
 	_build_button.theme_type_variation = &"AccentButton"
-	if OS.is_debug_build():
-		_hud.add_action_button(DEBUG_REWARD_TEXT, _on_debug_reward_pressed)
+	_games_button = _hud.add_action_button(GAMES_TEXT, _on_games_pressed)
+	_style_games_button(_games_button)
 	_create_onboarding_hint()
 	_announce_missed_level_up()
 
@@ -118,6 +137,11 @@ func _create_nodes() -> void:
 	_view.name = "World"
 	add_child(_view)
 	_view.setup(_city_map)
+
+	_markers = MinigameMarkers.new()
+	_markers.name = "MinigameMarkers"
+	add_child(_markers)
+	_markers.setup(_city_map, _camera_rig)
 
 	_toast = Toast.new()
 	_toast.name = "Toast"
@@ -144,6 +168,21 @@ func _create_nodes() -> void:
 	_family.card_opened.connect(_info_card.close)
 	_family.visitors_changed.connect(_on_visitors_changed)
 
+	_ambient = AmbientLife.new()
+	_ambient.name = "AmbientLife"
+	add_child(_ambient)
+	_ambient.setup(_city_map, _family_positions)
+
+	_games = GamesDirectory.new(_city_map)
+	_games_list = GamesList.new()
+	_games_list.name = "GamesList"
+	add_child(_games_list)
+	_games_list.go_pressed.connect(_on_games_go_pressed)
+	_games_list.action_pressed.connect(_on_games_action_pressed)
+	EventBus.resources_changed.connect(_refresh_games_list.unbind(1))
+	EventBus.city_level_changed.connect(_refresh_games_list.unbind(1))
+	EventBus.full_game_unlock_changed.connect(_refresh_games_list.unbind(1))
+
 	# Added last so it sees pointer input before the CameraRig (unhandled
 	# input runs from the last node backwards) and can claim ghost drags.
 	_build = BuildController.new()
@@ -152,6 +191,7 @@ func _create_nodes() -> void:
 	_build.setup(_city_map, _camera_rig, _build_menu, _toast)
 	_build.mode_changed.connect(_on_build_mode_changed)
 	_build.moving_building_changed.connect(_view.set_hidden_origin)
+	_build.moving_building_changed.connect(_markers.set_hidden_origin)
 
 
 ## The first-time guide's bubble (then the next-goal chip), pointing at the
@@ -177,14 +217,18 @@ func _configure_camera() -> void:
 # --- Taps and the info card --------------------------------------------------------
 
 func _on_world_tapped(screen_position: Vector2) -> void:
+	_games_list.close()
 	if _build.handle_tap(screen_position):
 		return
 	if _family.handle_tap(screen_position):
 		return
 	_family.close_cards()
-	var camera: Camera3D = _camera_rig.get_camera()
-	var building: Dictionary = _city_map.pick_building(
-		camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
+	# A badge floats above its building, so a tap on it means that building.
+	var building: Dictionary = _markers.pick(screen_position)
+	if building.is_empty():
+		var camera: Camera3D = _camera_rig.get_camera()
+		building = _city_map.pick_building(
+			camera.project_ray_origin(screen_position), camera.project_ray_normal(screen_position))
 	if building.is_empty():
 		_info_card.close()
 		return
@@ -245,6 +289,7 @@ func _on_visitors_changed() -> void:
 ## game from a building that is gone); anything else refreshes it (a new
 ## road may have connected it).
 func _on_map_changed() -> void:
+	_refresh_games_list()
 	if _info_building.is_empty() or not _info_card.visible:
 		return
 	if _city_map.get_building_at(_info_building["cell"]) != _info_building:
@@ -280,6 +325,81 @@ func _on_play_pressed() -> void:
 		_info_card.close()
 
 
+# --- Games list ----------------------------------------------------------------------
+
+## Opens (or closes) the list of every mini-game and where to play it.
+func _on_games_pressed() -> void:
+	if _games_list.visible:
+		_games_list.close()
+		return
+	if _build.is_active():
+		_build.close()
+	_info_card.close()
+	_family.close_cards()
+	_games_list.show_entries(_games.get_entries())
+
+
+## Keeps an open list current (money, level, unlock and map changes).
+func _refresh_games_list() -> void:
+	if _games_list.visible:
+		_games_list.show_entries(_games.get_entries())
+
+
+## Flies to a building hosting [param minigame_id] and opens its card:
+## the nearest to the view first; pressing Go again while still looking at
+## the one it flew to moves on to the next.
+func _on_games_go_pressed(minigame_id: String) -> void:
+	var current: Dictionary = _last_go_hosts.get(minigame_id, {})
+	if not current.is_empty() and _city_map.get_building_world_centre(current).distance_to(_camera_rig.position) > GO_CYCLE_RADIUS:
+		current = {}
+	var host: Dictionary = _games.next_host(minigame_id, _camera_rig.position, current)
+	if host.is_empty():
+		return
+	_last_go_hosts[minigame_id] = host
+	_games_list.close()
+	_camera_rig.focus_on(_city_map.get_building_world_centre(host))
+	_show_info_card(host)
+
+
+## Play starts the game; Build starts placing its host building.
+func _on_games_action_pressed(minigame_id: String) -> void:
+	if _games.can_play(minigame_id):
+		SaveManager.save_game()
+		if SceneRouter.start_minigame(minigame_id):
+			_games_list.close()
+		return
+	var host_id: String = String(GameData.get_minigame(minigame_id).get("host_building", ""))
+	if _city_map.is_unlocked(host_id) and Economy.can_afford(_city_map.get_cost(host_id)):
+		_games_list.close()
+		_build.begin_placement(host_id)
+
+
+## Gives the Games button the play accent colour.
+func _style_games_button(button: Button) -> void:
+	var accent: Color = PlaceholderArt.get_play_accent_colour()
+	var tints: Dictionary = {
+		"normal": accent,
+		"hover": accent.lightened(GAMES_BUTTON_HOVER_LIGHTEN),
+		"pressed": accent.darkened(GAMES_BUTTON_PRESSED_DARKEN),
+	}
+	for state: String in tints:
+		var base: StyleBox = button.get_theme_stylebox(state)
+		if base is StyleBoxFlat:
+			var style: StyleBoxFlat = base.duplicate()
+			style.bg_color = tints[state]
+			button.add_theme_stylebox_override(state, style)
+
+
+## Where the family members stand (cars give way to them).
+func _family_positions() -> Array[Vector3]:
+	var positions: Array[Vector3] = []
+	for member: FamilyMember in _family.get_members():
+		var actor: MemberActor = _family.get_actor(member.id)
+		if actor != null and actor.get_visited_building().is_empty():
+			positions.append(actor.global_position)
+	return positions
+
+
 # --- Build mode --------------------------------------------------------------------
 
 func _on_build_pressed() -> void:
@@ -292,8 +412,10 @@ func _on_build_pressed() -> void:
 func _on_build_mode_changed(active: bool) -> void:
 	_build_button.text = BUILD_DONE_TEXT if active else BUILD_TEXT
 	_family.set_build_mode(active)
+	_markers.set_build_mode(active)
 	if active:
 		_info_card.close()
+		_games_list.close()
 
 
 # --- Keeping things visible above bottom panels ------------------------------------
@@ -305,6 +427,7 @@ func _process(_delta: float) -> void:
 	# in the space between it and the panel.
 	_camera_rig.top_inset = maxf(_hud.get_bottom_edge(), _hint.get_top_inset())
 	_camera_rig.left_inset = _hint.get_left_inset()
+	_games_list.set_top(_hud.get_bottom_edge())
 	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
@@ -373,7 +496,3 @@ func _remember_announced_level() -> void:
 		return
 	saved[ANNOUNCED_LEVEL_KEY] = _known_level
 	GameState.set_system_data(CityMap.SYSTEM_KEY, saved)
-
-
-func _on_debug_reward_pressed() -> void:
-	Economy.grant(Economy.calculate_reward(DEBUG_REWARD_PROFILE, DEBUG_REWARD_STARS))

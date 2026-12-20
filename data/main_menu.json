@@ -1,0 +1,51 @@
+{
+	"_comment": "Main menu backdrop tuning (read by ui/main_menu/menu_backdrop.gd). own_city_min_buildings: with a save holding at least this many non-road buildings, the menu shows the player's own city instead of the fixed diorama. camera: field of view, tilt above the ground, slow orbit speed, gentle tilt sway (amplitude and period) and start angle, all in degrees / seconds; fit_margin > 1 leaves breathing room around the town. diorama: a little island town. grid_size in cells; island_radius_cells is the grass disc's radius; roads are straight runs from/to (cells, inclusive); buildings use ids from buildings.json with origin cells (top-left of the footprint) and rotation in quarter turns (0 = door faces +z), exactly like city.json's starting_layout. stroll: the family walks this closed loop (points in cell units from the grid's top-left corner, so [6.5, 6.5] is the middle of cell 6,6), at speed (world units per second), spacing (world units between members).",
+	"own_city_min_buildings": 6,
+	"camera": {
+		"fov_degrees": 38.0,
+		"tilt_degrees": 33.0,
+		"orbit_degrees_per_second": 2.6,
+		"sway_degrees": 2.5,
+		"sway_period_seconds": 14.0,
+		"start_yaw_degrees": 28.0,
+		"fit_margin": 1.2
+	},
+	"diorama": {
+		"grid_size": [12, 12],
+		"island_radius_cells": 6.4,
+		"roads": [
+			{ "from": [1, 6], "to": [10, 6] },
+			{ "from": [6, 1], "to": [6, 10] }
+		],
+		"buildings": [
+			{ "id": "house", "cell": [4, 4], "rotation": 0 },
+			{ "id": "cottage", "cell": [2, 4], "rotation": 0 },
+			{ "id": "park", "cell": [2, 2], "rotation": 0 },
+			{ "id": "tree", "cell": [4, 2], "rotation": 0 },
+			{ "id": "tree", "cell": [4, 1], "rotation": 0 },
+			{ "id": "tree", "cell": [1, 4], "rotation": 0 },
+			{ "id": "flower_bed", "cell": [5, 3], "rotation": 0 },
+			{ "id": "cafe", "cell": [7, 5], "rotation": 0 },
+			{ "id": "grocer", "cell": [9, 4], "rotation": 0 },
+			{ "id": "library", "cell": [7, 3], "rotation": 3 },
+			{ "id": "tree", "cell": [9, 2], "rotation": 0 },
+			{ "id": "tree", "cell": [10, 3], "rotation": 0 },
+			{ "id": "flower_bed", "cell": [9, 3], "rotation": 0 },
+			{ "id": "market", "cell": [3, 7], "rotation": 2 },
+			{ "id": "bench", "cell": [1, 7], "rotation": 2 },
+			{ "id": "flower_bed", "cell": [2, 7], "rotation": 0 },
+			{ "id": "tree", "cell": [2, 9], "rotation": 0 },
+			{ "id": "tree", "cell": [4, 9], "rotation": 0 },
+			{ "id": "town_square", "cell": [7, 7], "rotation": 0 },
+			{ "id": "tree", "cell": [10, 7], "rotation": 0 },
+			{ "id": "tree", "cell": [10, 9], "rotation": 0 },
+			{ "id": "bench", "cell": [7, 10], "rotation": 2 },
+			{ "id": "flower_bed", "cell": [9, 10], "rotation": 0 }
+		],
+		"stroll": {
+			"path": [[1.4, 6.85], [10.6, 6.85], [10.6, 6.15], [1.4, 6.15]],
+			"speed": 1.0,
+			"spacing": 0.95
+		}
+	}
+}

@@ -1,0 +1,177 @@
+## The HUD's "Games" panel: every mini-game with its icon, where it is
+## played, and what to do next - Play, Go (fly to the building), or Build
+## its host first. The reliable way to find a game in a big city.
+##
+## Display only: it shows entries prepared by [GamesDirectory] (see
+## [method GamesDirectory.get_entries]) and reports presses through
+## signals; city.gd decides what happens. Sits just below the HUD on the
+## right (full width in portrait) and scrolls if the screen is short.
+class_name GamesList
+extends CanvasLayer
+
+## "Go" was pressed for [param minigame_id] (fly to a host building).
+signal go_pressed(minigame_id: String)
+## The entry's main button: Play or Build (see GamesDirectory.Action).
+signal action_pressed(minigame_id: String)
+## The panel was closed.
+signal closed
+
+## Above the HUD (10), bottom panels (11) and the guide bubble / next-goal
+## chip (12) - it is opened on purpose and closes on any world tap - but
+## below toasts (20).
+const LIST_LAYER: int = 13
+
+## Layout.
+const SCREEN_MARGIN: float = 12.0
+const MAX_WIDTH: float = 600.0
+const ICON_SIZE: Vector2 = Vector2(56, 56)
+const TITLE_FONT_SIZE: int = 22
+const STATUS_FONT_SIZE: int = 17
+const ROW_SEPARATION: int = 10
+## Narrowest the wrapping status line may get, so rows never collapse into
+## a tall sliver before they have been laid out.
+const STATUS_MIN_WIDTH: float = 180.0
+const PANEL_PADDING: Vector2 = Vector2(16, 12)
+
+## Status line colours: normal, and when something blocks play.
+const STATUS_COLOUR: Color = Color(0.32, 0.34, 0.4)
+const BLOCKED_COLOUR: Color = Color(0.72, 0.38, 0.1)
+
+## Texts.
+const HEADER_TEXT: String = "Mini-games"
+const CLOSE_TEXT: String = "Close"
+
+var _panel: PanelContainer
+var _scroll: ScrollContainer
+var _rows: VBoxContainer
+var _top: float = 0.0
+
+
+func _ready() -> void:
+	layer = LIST_LAYER
+	_panel = PanelContainer.new()
+	_apply_compact_padding(_panel)
+	add_child(_panel)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", ROW_SEPARATION)
+	_panel.add_child(column)
+	var header: HBoxContainer = HBoxContainer.new()
+	column.add_child(header)
+	var title: Label = Label.new()
+	title.text = HEADER_TEXT
+	title.theme_type_variation = &"HeaderMedium"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_button: Button = Button.new()
+	close_button.text = CLOSE_TEXT
+	close_button.pressed.connect(close)
+	header.add_child(close_button)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(_scroll)
+	_rows = VBoxContainer.new()
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", ROW_SEPARATION)
+	_scroll.add_child(_rows)
+	hide()
+	get_viewport().size_changed.connect(_fit_to_screen)
+
+
+## Shows (or refreshes) the list with [param entries] from
+## [method GamesDirectory.get_entries].
+func show_entries(entries: Array[Dictionary]) -> void:
+	for child: Node in _rows.get_children():
+		_rows.remove_child(child)
+		child.queue_free()
+	for entry: Dictionary in entries:
+		_rows.add_child(_build_row(entry))
+	if not visible:
+		AudioManager.play("panel_open")
+	show()
+	_fit_to_screen.call_deferred()
+
+
+## Puts the panel's top edge at [param y] (just under the HUD).
+func set_top(y: float) -> void:
+	if is_equal_approx(y, _top):
+		return
+	_top = y
+	if visible:
+		_fit_to_screen()
+
+
+## Hides the list and emits [signal closed].
+func close() -> void:
+	if visible:
+		hide()
+		closed.emit()
+
+
+func _build_row(entry: Dictionary) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.name = String(entry["id"])
+	var icon: MinigameIcon = MinigameIcon.new()
+	icon.minigame_id = String(entry["id"])
+	icon.state = entry["icon_state"]
+	icon.custom_minimum_size = ICON_SIZE
+	row.add_child(icon)
+	var texts: VBoxContainer = VBoxContainer.new()
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	texts.add_theme_constant_override("separation", 0)
+	row.add_child(texts)
+	var title: Label = Label.new()
+	title.text = String(entry["title"])
+	title.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
+	texts.add_child(title)
+	var status: Label = Label.new()
+	status.text = String(entry["status"])
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.custom_minimum_size.x = STATUS_MIN_WIDTH
+	status.add_theme_font_size_override("font_size", STATUS_FONT_SIZE)
+	var playable: bool = entry["icon_state"] == MinigameIcon.State.PLAYABLE
+	status.add_theme_color_override("font_color", STATUS_COLOUR if playable else BLOCKED_COLOUR)
+	texts.add_child(status)
+	var id: String = String(entry["id"])
+	if int(entry["host_count"]) > 0:
+		var go_button: Button = Button.new()
+		go_button.text = String(entry["go_text"])
+		go_button.pressed.connect(go_pressed.emit.bind(id))
+		row.add_child(go_button)
+	if entry["action"] != GamesDirectory.Action.NONE:
+		var action_button: Button = Button.new()
+		action_button.text = String(entry["action_text"])
+		action_button.theme_type_variation = &"AccentButton"
+		action_button.disabled = not bool(entry["action_enabled"])
+		action_button.pressed.connect(action_pressed.emit.bind(id))
+		row.add_child(action_button)
+	return row
+
+
+## Right-aligned under the HUD, at most [constant MAX_WIDTH] wide, and no
+## taller than the space left (the rows scroll).
+func _fit_to_screen() -> void:
+	if not visible:
+		return
+	var screen: Vector2 = _panel.get_viewport_rect().size
+	var width: float = minf(MAX_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
+	var top: float = _top + SCREEN_MARGIN / 2.0
+	_scroll.custom_minimum_size = Vector2(0.0, 0.0)
+	_panel.size = Vector2(width, 0.0)
+	var rows_height: float = _rows.get_combined_minimum_size().y
+	var chrome: float = _panel.get_combined_minimum_size().y
+	var room: float = screen.y - top - SCREEN_MARGIN - chrome
+	_scroll.custom_minimum_size.y = clampf(rows_height, 0.0, maxf(room, ICON_SIZE.y))
+	_panel.size = Vector2(width, 0.0)
+	_panel.position = Vector2(screen.x - width - SCREEN_MARGIN, top)
+
+
+func _apply_compact_padding(panel: PanelContainer) -> void:
+	var base_style: StyleBox = panel.get_theme_stylebox("panel")
+	if base_style is StyleBoxFlat:
+		var style: StyleBoxFlat = base_style.duplicate()
+		style.content_margin_left = PANEL_PADDING.x
+		style.content_margin_right = PANEL_PADDING.x
+		style.content_margin_top = PANEL_PADDING.y
+		style.content_margin_bottom = PANEL_PADDING.y
+		panel.add_theme_stylebox_override("panel", style)

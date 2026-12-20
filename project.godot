@@ -12,8 +12,13 @@ config_version=5
 
 config/name="City Sim Game"
 config/description="A cosy 3D city builder and family life sim, funded by casual mini-games."
+config/version="0.1.0"
 run/main_scene="res://ui/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.13, 0.15, 0.25, 1)
+boot_splash/show_image=false
+boot_splash/image="res://ui/splash/boot_splash.png"
+boot_splash/stretch_mode=0
 
 [autoload]
 
@@ -25,6 +30,7 @@ SaveManager="*res://core/save_manager.gd"
 SceneRouter="*res://core/scene_router.gd"
 AudioManager="*res://core/audio/audio_manager.gd"
 Onboarding="*res://ui/onboarding/onboarding_controller.gd"
+DebugMode="*res://core/debug/debug_mode.gd"
 
 [display]
 

@@ -85,9 +85,10 @@ static func get_catalogue(category: String) -> Array[Dictionary]:
 	return items
 
 
-## True once the city level reaches the item's unlock level.
+## True once the city level reaches the item's unlock level (or the debug
+## "unlock everything" cheat is on).
 static func is_unlocked(item_id: String) -> bool:
-	return GameState.city_level >= int(get_definition(item_id).get("unlock_level", 1))
+	return DebugCheats.ignores_unlock_levels() or GameState.city_level >= int(get_definition(item_id).get("unlock_level", 1))
 
 
 ## Why the player can't buy [param item_id] right now ("" if they can).
@@ -96,6 +97,9 @@ static func get_buy_refusal(item_id: String) -> String:
 	if not is_unlocked(item_id):
 		return REASON_LOCKED % int(definition.get("unlock_level", 1))
 	var cost: Dictionary = definition.get("cost", {})
+	# Economy decides affordability (it also knows about debug free costs).
+	if Economy.can_afford(cost):
+		return ""
 	for resource_id: Variant in cost:
 		if GameState.get_resource(String(resource_id)) < int(cost[resource_id]):
 			return REASON_CANNOT_AFFORD % String(GameData.get_resource_definition(String(resource_id)).get("name", resource_id))

@@ -140,6 +140,11 @@ func get_star_thresholds() -> Array[int]:
 	return MemoryRules.STAR_THRESHOLDS
 
 
+## The round's score so far (shown by the debug panel).
+func get_current_score() -> int:
+	return _rules.score
+
+
 # --- Round flow --------------------------------------------------------------
 
 func _process_playing(delta: float) -> void:

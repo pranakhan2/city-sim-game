@@ -152,6 +152,11 @@ func get_star_thresholds() -> Array[int]:
 	return SortingRules.STAR_THRESHOLDS
 
 
+## The round's score so far (shown by the debug panel).
+func get_current_score() -> int:
+	return _rules.score
+
+
 # --- Rules events ------------------------------------------------------------
 
 func _on_sort_requested(item_id: int, target: int) -> void:
