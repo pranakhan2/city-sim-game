@@ -12,7 +12,8 @@
 ## The menu tells the backdrop which part of the screen is free of UI
 ## ([method frame_area]); the camera then zooms and shifts so the town sits
 ## in that space. Cheap enough for phones and the single-threaded web
-## build: a few hundred static meshes, one shadowed light, no post effects.
+## build: the town is batched like the city ([TownBatch]: one MultiMesh per
+## look), the ground is one mesh, one shadowed light, no post effects.
 class_name MenuBackdrop
 extends Node3D
 
@@ -234,6 +235,7 @@ func _build_own_city(town: Node3D) -> void:
 	var outskirts_cells: Vector2 = Vector2(district + Vector2i.ONE * OUTSKIRTS_MARGIN_CELLS * 2)
 	var outskirts: MeshInstance3D = PlaceholderArt.create_box(Vector3(outskirts_cells.x, PlaceholderArt.GROUND_TILE_THICKNESS, outskirts_cells.y) * Vector3(PlaceholderArt.CELL_SIZE, 1.0, PlaceholderArt.CELL_SIZE), OUTSKIRTS_COLOUR)
 	outskirts.position.y = -PlaceholderArt.GROUND_TILE_THICKNESS / 2.0 - OUTSKIRTS_DROP
+	outskirts.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	town.add_child(outskirts)
 	_add_building_visuals(town, grid)
 	_frame_buildings(grid)
@@ -287,6 +289,8 @@ func _disc(radius: float, height: float, centre_y: float, colour: Color) -> Mesh
 	disc.mesh = mesh
 	disc.material_override = PlaceholderArt.get_material(colour)
 	disc.position.y = centre_y
+	# The island lies under the town: its shadow would fall on the water only.
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return disc
 
 
@@ -300,20 +304,13 @@ func _add_record(grid: CityGrid, building_id: String, cell: Vector2i, rotation: 
 	grid.add_building(building_id, cell, rotation)
 
 
-## One visual per building, placed like the city view does (roads join up).
+## Every building and road, batched and placed like the city view does
+## (roads join up).
 func _add_building_visuals(town: Node3D, grid: CityGrid) -> void:
-	for building: Dictionary in grid.get_buildings():
-		var cell: Vector2i = building["cell"]
-		var visual: Node3D
-		if grid.is_road_building(building["id"]):
-			visual = PlaceholderArt.create_road_piece(grid.get_road_neighbour_mask(cell))
-			visual.position = _cell_to_world(grid, Vector2(cell) + Vector2(0.5, 0.5))
-		else:
-			visual = PlaceholderArt.create_building(building["id"])
-			var footprint: Vector2i = grid.get_footprint_size(building["id"], building["rotation"])
-			visual.position = _cell_to_world(grid, Vector2(cell) + Vector2(footprint) / 2.0)
-			visual.rotation.y = CityGrid.normalize_rotation(building["rotation"]) * PI / 2.0
-		town.add_child(visual)
+	var batch: TownBatch = TownBatch.new()
+	batch.name = "Buildings"
+	town.add_child(batch)
+	batch.rebuild(grid)
 
 
 ## Points the camera at the middle of the player's buildings.
@@ -355,7 +352,7 @@ func _build_stroll(town: Node3D, stroll: Dictionary, grid_size: Vector2i) -> voi
 	_stroll_spacing = float(stroll.get("spacing", 1.0))
 	if _stroll_points.size() < 2 or _stroll_length <= 0.0:
 		return
-	for member: Variant in GameData.get_table(FAMILY_TABLE).get("members", []):
+	for member: Variant in _stroller_looks():
 		if member is Dictionary:
 			var person: Node3D = PlaceholderArt.create_person(
 				Color.from_string(String(member.get("colour", "")), Color.WHITE),
@@ -363,6 +360,22 @@ func _build_stroll(town: Node3D, stroll: Dictionary, grid_size: Vector2i) -> voi
 			person.scale = Vector3.ONE * float(member.get("scale", 1.0))
 			town.add_child(person)
 			_walkers.append(person)
+
+
+## Looks ({colour, hair_colour, scale}) of the people strolling the loop:
+## the saved household's residents, or data/family.json "menu_strollers"
+## before there is one.
+func _stroller_looks() -> Array:
+	var table: Dictionary = GameData.get_table(FAMILY_TABLE)
+	if GameState.family.is_empty():
+		return table.get("menu_strollers", [])
+	var stages: LifeStages = LifeStages.new(table)
+	var looks: Array = []
+	for entry: Variant in GameState.family:
+		if entry is Dictionary:
+			var resident: Resident = Resident.from_dict(entry, null, table)
+			looks.append({"colour": resident.colour.to_html(), "hair_colour": stages.get_display_hair(resident).to_html(), "scale": stages.get_scale(resident.stage)})
+	return looks
 
 
 ## Moves each family member along the loop, one behind the other.

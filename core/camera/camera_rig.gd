@@ -221,7 +221,9 @@ func keep_in_view(world_position: Vector3, top_margin: float = 0.0) -> void:
 	var visible_area: Rect2 = Rect2(
 		Vector2(insets.x + KEEP_IN_VIEW_MARGIN, top + KEEP_IN_VIEW_MARGIN),
 		Vector2(screen.x - insets.x - KEEP_IN_VIEW_MARGIN * 2.0, screen.y - insets.z - top - KEEP_IN_VIEW_MARGIN * 2.0))
-	if not visible_area.has_point(point):
+	# Panels can leave no visible gap at all (tall card + guide on a short
+	# landscape screen): then simply centre on the point.
+	if visible_area.size.x <= 0.0 or visible_area.size.y <= 0.0 or not visible_area.has_point(point):
 		focus_on(world_position)
 
 

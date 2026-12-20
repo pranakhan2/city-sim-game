@@ -18,6 +18,9 @@
 class_name OnboardingHint
 extends CanvasLayer
 
+## Step "speaker" naming the household's lead resident.
+const SPEAKER_LEAD: String = "lead"
+
 ## data/onboarding.json table name (shared with [NextGoal]).
 const ONBOARDING_TABLE: String = "onboarding"
 
@@ -78,6 +81,7 @@ const SKIP_DIALOG_CANCEL: String = "Keep the tips"
 var _hud: Hud
 var _top_edge: Callable = Callable()
 var _city_map: CityMap
+var _family_goal: Callable = Callable()
 ## Target id -> Control the step may point at.
 var _targets: Dictionary = {}
 
@@ -140,9 +144,12 @@ func register_target(target_id: String, control: Control) -> void:
 	_refresh()
 
 
-## Shows the next-goal chip (built from [param city_map]) once the guide is over.
-func enable_next_goals(city_map: CityMap) -> void:
+## Shows the next-goal chip (built from [param city_map]) once the guide
+## is over. [param family_goal] (optional, returns String) gives the
+## household's own next step to weave in.
+func enable_next_goals(city_map: CityMap, family_goal: Callable = Callable()) -> void:
 	_city_map = city_map
+	_family_goal = family_goal
 	_goal_timer = 0.0
 	_refresh()
 
@@ -276,14 +283,13 @@ func _show_celebration(celebration: Dictionary) -> void:
 		_text_label.text = String(celebration.get("finish_text", ""))
 
 
-func _set_speaker(member_id: String) -> void:
-	var speaker: Dictionary = {}
-	for member: Variant in GameData.get_table(FamilyMember.FAMILY_TABLE).get("members", []):
-		if member is Dictionary and member.get("id") == member_id:
-			speaker = member
-	_speaker_label.text = String(speaker.get("name", ""))
+## [param speaker_id] "lead" is the household's first grown-up (the
+## resident the player started with, or whoever leads it now).
+func _set_speaker(speaker_id: String) -> void:
+	var speaker: Resident = Onboarding.get_lead_resident() if speaker_id == SPEAKER_LEAD else null
+	_speaker_label.text = speaker.first_name if speaker != null else ""
 	var style: StyleBoxFlat = _speaker_dot.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = PlaceholderArt.colour_from_definition(speaker) if not speaker.is_empty() else HIGHLIGHT_COLOUR
+	style.bg_color = speaker.colour if speaker != null else HIGHLIGHT_COLOUR
 
 
 func _apply_minimised() -> void:
@@ -308,7 +314,7 @@ func _refresh_goal() -> void:
 	if not _wants_goal_chip():
 		_goal_chip.hide()
 		return
-	var goal: String = NextGoal.suggest(_city_map)
+	var goal: String = NextGoal.suggest(_city_map, String(_family_goal.call()) if _family_goal.is_valid() else "")
 	_goal_label.text = GOAL_PREFIX + goal
 	_goal_chip.visible = not goal.is_empty()
 

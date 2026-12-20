@@ -28,15 +28,16 @@ const BODY_FONT_SIZE: int = 24
 ## Colour of the small column headings in the controls table.
 const TABLE_HEADING_COLOUR: Color = Color(0.36, 0.62, 0.86)
 
-## Player-facing text. "%s" in INTRO_TEXT is the family's surname.
+## Player-facing text.
 const HEADING_TEXT: String = "About"
 const VERSION_TEXT: String = "Version %s"
-const INTRO_TEXT: String = "A cosy town builder and family life sim. Build a little town, move the %s family in and help them live happily. Everything is paid for by playing short mini-games in the town's shops - no ads, no energy, no waiting."
+const INTRO_TEXT: String = "A cosy town builder and family life sim. Build a little town around a single newcomer, help them make friends, find love and grow a family of any kind - generation after generation. Everything is paid for by playing short mini-games in the town's shops - no ads, no energy, no waiting."
 const HOW_TO_HEADING: String = "How to play"
 const HOW_TO_LINES: Array[String] = [
 	"Tap a shop to play its mini-game and earn coins, materials and supplies.",
 	"Spend them in the Build menu on roads, homes, shops, parks and decorations.",
-	"Keep an eye on the family: tap someone to see what they need, and build what's missing.",
+	"Keep an eye on your residents: tap someone to see what they need, and build what's missing.",
+	"Meet the neighbours at cafés and parks - friendships can grow into romance, a wedding and children.",
 	"Enter the family house to decorate it - furniture makes home more comfortable.",
 ]
 const BULLET: String = "•  "
@@ -113,8 +114,7 @@ func _build_content() -> void:
 	_add_label(HEADING_TEXT, &"HeaderMedium").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var version: Label = _add_label("%s  ·  %s" % [GameInfo.get_title(), VERSION_TEXT % GameInfo.get_version()], &"Caption")
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var surname: String = String(GameData.get_table("family").get("surname", ""))
-	_add_label(INTRO_TEXT % surname, &"").add_theme_font_size_override(&"font_size", BODY_FONT_SIZE)
+	_add_label(INTRO_TEXT, &"").add_theme_font_size_override(&"font_size", BODY_FONT_SIZE)
 	_add_label(HOW_TO_HEADING, &"HeaderMedium")
 	for line: String in HOW_TO_LINES:
 		_add_label(BULLET + line, &"Caption")

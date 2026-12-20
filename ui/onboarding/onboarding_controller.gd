@@ -1,8 +1,9 @@
 ## The first-time guide's progress (autoload "Onboarding").
 ##
 ## Walks a new player through the steps in data/onboarding.json - a welcome
-## from the family, then small goals (lay a road, build the café, play its
-## mini-game, check the family's needs, visit the home). Each goal completes
+## from the newcomer resident, then small goals (lay a road, build the
+## café, play its mini-game, check their needs, visit the home, meet a
+## neighbour). Each goal completes
 ## on a real game event heard on [EventBus], and pays a small reward through [code]Economy[/code].
 ##
 ## It is an autoload because those events happen in different scenes: the
@@ -35,6 +36,7 @@ const EVENT_BUILDING_PLACED: String = "building_placed"
 const EVENT_MINIGAME_FINISHED: String = "minigame_finished"
 const EVENT_FAMILY_VIEWED: String = "family_viewed"
 const EVENT_HOME_ENTERED: String = "home_entered"
+const EVENT_RESIDENT_MET: String = "resident_met"
 
 ## How the family's names are joined for "{names}".
 const NAME_SEPARATOR: String = ", "
@@ -60,6 +62,7 @@ func _ready() -> void:
 	EventBus.minigame_finished.connect(_on_minigame_finished)
 	EventBus.family_viewed.connect(_on_family_viewed.unbind(1))
 	EventBus.home_entered.connect(_on_home_entered)
+	EventBus.resident_met.connect(_on_resident_met.unbind(2))
 
 
 # --- Public API --------------------------------------------------------------
@@ -126,18 +129,29 @@ func get_next_goal_texts() -> Dictionary:
 	return GameData.get_table(TABLE).get("next_goals", {})
 
 
-## Replaces {surname}, {names} and {first_name} with the starting family's.
+## Replaces {surname}, {names} and {first_name} with the household's
+## (first name = the lead resident's). Read from GameState each time, so
+## it follows the household as it changes.
 static func fill_family_fields(text: String) -> String:
-	var family: Dictionary = GameData.get_table(FamilyMember.FAMILY_TABLE)
+	if not text.contains("{"):
+		return text
+	var household: Household = Household.from_game_state(null)
 	var names: PackedStringArray = []
-	for member: Variant in family.get("members", []):
-		if member is Dictionary:
-			names.append(String(member.get("name", "")))
+	for member: Resident in household.members:
+		names.append(member.first_name)
+	var lead: Resident = get_lead_resident()
 	return text.format({
-		"surname": String(family.get("surname", "")),
+		"surname": household.surname,
 		"names": join_names(names),
-		"first_name": names[0] if not names.is_empty() else "",
+		"first_name": lead.first_name if lead != null else "",
 	})
+
+
+## The household's lead grown-up as saved in GameState (null before the
+## first resident arrives). A fresh copy: read it, don't change it.
+static func get_lead_resident() -> Resident:
+	var table: Dictionary = GameData.get_table(Resident.FAMILY_TABLE)
+	return Household.from_game_state(null).get_lead(LifeStages.new(table))
 
 
 ## "Ada, Rowan and Pip".
@@ -171,6 +185,11 @@ func _on_home_entered() -> void:
 		_complete_current_step()
 
 
+func _on_resident_met() -> void:
+	if _current_raw_step().get("event") == EVENT_RESIDENT_MET:
+		_complete_current_step()
+
+
 # --- Internals ---------------------------------------------------------------
 
 func _current_raw_step() -> Dictionary:
@@ -187,7 +206,7 @@ func _complete_current_step() -> void:
 		"title": fill_family_fields(String(step.get("title", ""))),
 		"reward": reward,
 		"finished": _finished,
-		"finish_text": String(GameData.get_table(TABLE).get("finish_text", "")),
+		"finish_text": fill_family_fields(String(GameData.get_table(TABLE).get("finish_text", ""))),
 	}
 	_save()
 	step_completed.emit(step, reward)

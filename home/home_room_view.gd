@@ -134,17 +134,19 @@ func _item_box(item: Dictionary) -> AABB:
 
 # --- Members ---------------------------------------------------------------------------
 
-## Shows the members at home. Each entry: {"member": FamilyMember,
-## "cell": Vector2i, "facing": Vector3 (world direction they look)}.
+## Shows the residents at home. Each entry: {"member": Resident,
+## "cell": Vector2i, "facing": Vector3 (world direction they look),
+## "scale": float (life-stage size, default 1), "hair": Color (shown hair,
+## e.g. an elder's grey; default the resident's own)}.
 func show_members(entries: Array[Dictionary]) -> void:
 	for child: Node in _members_root.get_children():
 		child.queue_free()
 	_figures.clear()
 	for entry: Dictionary in entries:
-		var member: FamilyMember = entry["member"]
-		var figure: Node3D = PlaceholderArt.create_person(member.colour, member.hair_colour)
+		var member: Resident = entry["member"]
+		var figure: Node3D = PlaceholderArt.create_person(member.colour, entry.get("hair", member.hair_colour))
 		figure.name = "Member_" + member.id
-		figure.scale = Vector3.ONE * CHARACTER_SCALE * member.scale
+		figure.scale = Vector3.ONE * CHARACTER_SCALE * float(entry.get("scale", 1.0))
 		figure.position = cell_to_world(entry["cell"])
 		var facing: Vector3 = entry.get("facing", Vector3.BACK)
 		figure.rotation.y = atan2(facing.x, facing.z)

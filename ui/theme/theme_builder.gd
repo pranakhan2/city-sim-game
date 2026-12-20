@@ -129,6 +129,8 @@ static func _add_button_styles(theme: Theme, type_name: StringName, normal: Colo
 	theme.set_stylebox(&"normal", type_name, _rounded_box(normal, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
 	theme.set_stylebox(&"hover", type_name, _rounded_box(hover, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
 	theme.set_stylebox(&"pressed", type_name, _rounded_box(pressed, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
+	# Toggle buttons (switches, choice rows) under the pointer while on.
+	theme.set_stylebox(&"hover_pressed", type_name, _rounded_box(pressed, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
 	theme.set_stylebox(&"disabled", type_name, _rounded_box(BUTTON_DISABLED_COLOUR, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
 	theme.set_stylebox(&"focus", type_name, _focus_ring())
 	for colour_name: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:

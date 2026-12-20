@@ -1,5 +1,5 @@
 {
-	"_comment": "Furniture catalogue for the home interior. categories: catalogue tabs in display order. Item fields: id (unique, saved), name, category (tab id), cost (resource id -> amount), footprint [width, depth] in floor cells before rotation (the front faces +depth / towards the camera at rotation 0), unlock_level (first city level it can be bought at), boosts (need id -> how much it adds to the family house's restore amount for that need; see data/home.json 'comfort' for caps and diminishing returns), style (placeholder look in PlaceholderArt.create_furniture), colour (main colour), height (world units, for tap-picking and the look).",
+	"_comment": "Furniture catalogue for the home interior. categories: catalogue tabs in display order. Item fields: id (unique, saved), name, category (tab id), cost (resource id -> amount), footprint [width, depth] in floor cells before rotation (the front faces +depth / towards the camera at rotation 0), unlock_level (first city level it can be bought at), boosts (need id -> how much it adds to the family house's restore amount for that need; see data/home.json 'comfort' for caps and diminishing returns), style (placeholder look in PlaceholderArt.create_furniture), colour (main colour), height (world units, for tap-picking and the look). catalogue: false keeps an item out of the shop (the keepsake is given to the home in remembrance when a resident passes away).",
 	"categories": [
 		{ "id": "seating", "label": "Seating" },
 		{ "id": "beds", "label": "Beds" },
@@ -30,6 +30,7 @@
 
 		{ "id": "floor_lamp", "name": "Floor Lamp", "category": "decor", "cost": { "coins": 30 }, "footprint": [1, 1], "unlock_level": 1, "boosts": { "comfort": 4 }, "style": "lamp", "colour": "#f6d77a", "height": 1.6 },
 		{ "id": "round_rug", "name": "Round Rug", "category": "decor", "cost": { "coins": 45 }, "footprint": [2, 2], "unlock_level": 1, "boosts": { "comfort": 6 }, "style": "rug", "colour": "#d98f6b", "height": 0.05 },
+		{ "id": "keepsake_frame", "name": "Keepsake", "category": "decor", "catalogue": false, "cost": {}, "footprint": [1, 1], "unlock_level": 1, "boosts": { "comfort": 2, "social": 2 }, "style": "side_table", "colour": "#e6c36a", "height": 0.6 },
 		{ "id": "side_table", "name": "Side Table", "category": "decor", "cost": { "coins": 35 }, "footprint": [1, 1], "unlock_level": 2, "boosts": { "comfort": 3, "fun": 1 }, "style": "side_table", "colour": "#c9a27a", "height": 0.55 },
 
 		{ "id": "potted_plant", "name": "Potted Plant", "category": "plants", "cost": { "coins": 20 }, "footprint": [1, 1], "unlock_level": 1, "boosts": { "comfort": 3 }, "style": "plant", "colour": "#4f9e57", "height": 0.9 },

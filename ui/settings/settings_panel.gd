@@ -1,4 +1,5 @@
-## The settings screen: sound volumes, camera preferences and resetting the save.
+## The settings screen: sound volumes, camera preferences, the household's
+## "Pause aging" option and resetting the save.
 ##
 ## A full-screen overlay (dimmed background, centred panel) the main menu
 ## shows. Camera options are stored through [GameSettings] and apply the
@@ -38,12 +39,14 @@ const SFX_VOLUME_TEXT: String = "Sound effects: %d%%"
 const CAMERA_HEADING: String = "Camera"
 const SENSITIVITY_TEXT: String = "Rotate speed: %d%%"
 const INVERT_TEXT: String = "Invert camera rotation"
+const FAMILY_HEADING: String = "Residents"
+const PAUSE_AGING_TEXT: String = "Pause aging (nobody grows older)"
 const SAVE_HEADING: String = "Saved game"
 const RESET_TEXT: String = "Reset save..."
 const RESET_DONE_TEXT: String = "Your town has been reset."
 const CLOSE_TEXT: String = "Close"
 const DIALOG_TITLE: String = "Reset your saved game?"
-const DIALOG_TEXT: String = "Your town, family, home and resources will be\nreplaced by a brand-new game. This can't be undone."
+const DIALOG_TEXT: String = "Your town, residents, home and resources will be\nreplaced by a brand-new game. This can't be undone."
 const DIALOG_OK: String = "Reset"
 const DIALOG_CANCEL: String = "Keep my town"
 
@@ -54,6 +57,7 @@ var _sfx_label: Label
 var _sensitivity_slider: HSlider
 var _sensitivity_label: Label
 var _invert_check: CheckButton
+var _pause_aging_check: CheckButton
 var _status_label: Label
 var _confirm_dialog: ConfirmationDialog
 ## Holds the rows so the panel scrolls when the screen is too short for it.
@@ -83,6 +87,7 @@ func _ready() -> void:
 	_add_label(rows, TITLE_TEXT, &"HeaderMedium").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_sound_section(rows)
 	_build_camera_section(rows)
+	_build_family_section(rows)
 	_build_save_section(rows)
 	var close_button: Button = Button.new()
 	close_button.text = CLOSE_TEXT
@@ -102,6 +107,7 @@ func open() -> void:
 	_sensitivity_slider.set_value_no_signal(GameSettings.get_rotate_sensitivity())
 	_update_sensitivity_label(_sensitivity_slider.value)
 	_invert_check.set_pressed_no_signal(GameSettings.get_invert_rotation())
+	_pause_aging_check.set_pressed_no_signal(GameSettings.is_aging_paused())
 	_status_label.hide()
 	show()
 	_fit_to_screen.call_deferred()
@@ -173,6 +179,15 @@ func _build_camera_section(rows: VBoxContainer) -> void:
 	_invert_check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_invert_check.toggled.connect(GameSettings.set_invert_rotation)
 	rows.add_child(_invert_check)
+
+
+func _build_family_section(rows: VBoxContainer) -> void:
+	_add_label(rows, FAMILY_HEADING, &"Caption")
+	_pause_aging_check = CheckButton.new()
+	_pause_aging_check.text = PAUSE_AGING_TEXT
+	_pause_aging_check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_aging_check.toggled.connect(GameSettings.set_aging_paused)
+	rows.add_child(_pause_aging_check)
 
 
 func _build_save_section(rows: VBoxContainer) -> void:

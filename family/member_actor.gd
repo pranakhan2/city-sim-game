@@ -1,7 +1,7 @@
 ## One family member walking around the city: the visible character plus
 ## its everyday autonomy ("what shall I do next?").
 ##
-## Created by [FamilyController], one per [FamilyMember]. Uses only the
+## Created by [FamilyController], one per household [Resident]. Uses only the
 ## [CityMap] API. Life loop:
 ## 1. Think: take the most urgent need below the seek threshold
 ##    ([method NeedsLogic.needs_to_seek]) and pick the best working
@@ -23,8 +23,10 @@
 ## A house without a road just keeps everyone at home.
 ##
 ## Positions are not saved: members always start the city scene at home
-## (needs are saved by the controller). Need decay is done by the
-## controller; visits restore needs here.
+## (needs are saved by the controller). Need decay and ageing are done by
+## the controller; visits restore needs here. The look follows the life
+## stage (children and teens are smaller, elders walk slower and go grey):
+## the controller calls [method refresh_look] when someone grows up.
 class_name MemberActor
 extends Node3D
 
@@ -65,11 +67,13 @@ const BOB_STEPS_PER_SECOND: float = 4.0
 
 ## Each member keeps to their own spot on the road so several walkers
 ## don't merge into one; offsets (in cells) by slot index.
-const LANE_OFFSETS: Array[Vector2] = [Vector2(0.18, 0.18), Vector2(-0.18, -0.12), Vector2(0.05, -0.22), Vector2(-0.2, 0.2)]
+const LANE_OFFSETS: Array[Vector2] = [Vector2(0.18, 0.18), Vector2(-0.18, -0.12), Vector2(0.05, -0.22), Vector2(-0.2, 0.2), Vector2(0.22, -0.05), Vector2(-0.05, 0.24)]
 
 ## Where members stand at home, spread along the front of the house (in
 ## cells, relative to the door, before the house's rotation is applied).
-const HOME_SPOT_SPACING: float = 0.5
+const HOME_SPOT_SPACING: float = 0.36
+## Slot whose home spot is right in front of the door (others spread out).
+const HOME_SPOT_CENTRE_SLOT: float = 2.5
 const HOME_SPOT_DEPTH: float = 0.25
 
 ## Bubbles: lift above the head, extra lift per visitor slot (so several
@@ -112,10 +116,14 @@ const REFUSE_NO_ROAD: String = "%s isn't connected to a road"
 const REFUSE_NO_ROUTE: String = "%s can't get to %s by road"
 const REFUSE_BUSY: String = "%s is busy - try again in a moment"
 
-## The member this character shows (needs are changed in place).
-var member: FamilyMember
+## Seconds a "goodbye" shrink takes when someone leaves the household.
+const FAREWELL_SECONDS: float = 1.2
+
+## The resident this character shows (needs are changed in place).
+var member: Resident
 
 var _logic: NeedsLogic
+var _stages: LifeStages
 var _map: CityMap
 var _slot: int = 0
 
@@ -155,18 +163,17 @@ var _heading: float = 0.0
 ## Wires the character up. [param slot] is the member's index in the
 ## family (lane offset, bubble stacking, staggered first think).
 ## Call before adding to the tree.
-func setup(family_member: FamilyMember, logic: NeedsLogic, city_map: CityMap, slot: int) -> void:
-	member = family_member
+func setup(resident: Resident, logic: NeedsLogic, stages: LifeStages, city_map: CityMap, slot: int) -> void:
+	member = resident
 	_logic = logic
+	_stages = stages
 	_map = city_map
 	_slot = slot
 	name = "Member_" + member.id
 
 
 func _ready() -> void:
-	_figure = PlaceholderArt.create_person(member.colour, member.hair_colour)
-	_figure.scale = Vector3.ONE * _figure_scale()
-	add_child(_figure)
+	_build_figure()
 	_bubble = _create_bubble()
 	add_child(_bubble)
 	_map.map_changed.connect(_on_map_changed)
@@ -271,6 +278,46 @@ func send_to(building: Dictionary) -> String:
 	var need: String = _lowest_low_need_served_by(building)
 	_start_trip(Purpose.VISIT, building, route, need, not need.is_empty())
 	return ""
+
+
+## Rebuilds the character for the member's life stage (size, grey hair),
+## e.g. after they grew up.
+func refresh_look() -> void:
+	var was_visible: bool = _figure.visible if _figure != null else true
+	var heading: float = _figure.rotation.y if _figure != null else 0.0
+	if _figure != null:
+		_figure.queue_free()
+	_build_figure()
+	_figure.visible = was_visible
+	_figure.rotation.y = heading
+
+
+## Walks [param building]'s way for a date or a wedding, like [method send_to]
+## but never refused for being busy (used for both partners at once).
+func go_to_event(building: Dictionary) -> void:
+	if _state == State.HOPPING or building.is_empty():
+		return
+	send_to(building)
+
+
+## A gentle goodbye: the figure shrinks away, then [param on_done] runs.
+func fade_away(on_done: Callable) -> void:
+	set_process(false)
+	_bubble.visible = false
+	var tween: Tween = create_tween()
+	tween.tween_property(_figure, "scale", Vector3.ONE * 0.01, FAREWELL_SECONDS).set_trans(Tween.TRANS_SINE)
+	tween.tween_callback(on_done)
+
+
+## True while the member is walking somewhere or strolling (for the
+## "who is out with whom" checks the controller makes).
+func is_out_and_about() -> bool:
+	return _state == State.WALKING or _state == State.STROLL_PAUSE
+
+
+## The member's slot (lane offset and spot at the door).
+func get_slot() -> int:
+	return _slot
 
 
 ## Puts the member back at home immediately (used after a reload).
@@ -417,7 +464,7 @@ func _walk(delta: float) -> void:
 	var target: Vector3 = _waypoints[0]
 	var to_target: Vector3 = target - global_position
 	to_target.y = 0.0
-	var step: float = _behaviour_float("walk_speed", DEFAULT_WALK_SPEED) * delta
+	var step: float = _behaviour_float("walk_speed", DEFAULT_WALK_SPEED) * _stages.get_walk_speed(member.stage) * delta
 	if to_target.length() <= maxf(step, ARRIVE_DISTANCE):
 		global_position = Vector3(target.x, 0.0, target.z)
 		_waypoints.remove_at(0)
@@ -587,7 +634,7 @@ func _place_at_home(reset_timer: bool = true) -> void:
 func _home_spot(home: Dictionary) -> Vector3:
 	var front: Vector2 = Vector2(_map.get_grid().get_front_direction(home["rotation"]))
 	var side: Vector2 = Vector2(-front.y, front.x)
-	var offset_cells: float = (float(_slot) - 1.0) * HOME_SPOT_SPACING
+	var offset_cells: float = (float(_slot) - HOME_SPOT_CENTRE_SLOT) * HOME_SPOT_SPACING
 	var spot: Vector2 = side * offset_cells + front * HOME_SPOT_DEPTH
 	return _map.get_building_door_world(home) + Vector3(spot.x, 0.0, spot.y) * PlaceholderArt.CELL_SIZE
 
@@ -725,7 +772,13 @@ func _lowest_low_need_served_by(building: Dictionary) -> String:
 
 
 func _figure_scale() -> float:
-	return CHARACTER_SCALE * member.scale
+	return CHARACTER_SCALE * _stages.get_scale(member.stage)
+
+
+func _build_figure() -> void:
+	_figure = PlaceholderArt.create_person(member.colour, _stages.get_display_hair(member))
+	_figure.scale = Vector3.ONE * _figure_scale()
+	add_child(_figure)
 
 
 func _behaviour_float(key: String, fallback: float) -> float:

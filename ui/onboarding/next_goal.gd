@@ -7,6 +7,8 @@
 ## 1. a need nothing in town serves well, named after the member who is
 ##    lowest on it ("Pip wants some fun - build something for Fun");
 ## 2. a building that is not connected to a road;
+## 2b. the household's own next step (meet someone, ask on a date, grow
+##    the family...), given by the city's [FamilyController];
 ## 3. a new building type the player can afford right now;
 ## 4. the next level's unlock ("Reach level 3 to unlock the Market Hall");
 ## 5. saving up for a building not built yet;
@@ -24,12 +26,15 @@ const SKIPPED_CATEGORIES: PackedStringArray = ["road", "decor"]
 const DEFAULT_WELL_SERVED_AMOUNT: int = 20
 
 
-## The suggestion for the city shown by [param city_map] ("" if none applies).
-static func suggest(city_map: CityMap) -> String:
+## The suggestion for the city shown by [param city_map] ("" if none
+## applies). [param family_goal] is the household's own next step ("" if none).
+static func suggest(city_map: CityMap, family_goal: String = "") -> String:
 	var texts: Dictionary = GameData.get_table(OnboardingHint.ONBOARDING_TABLE).get("next_goals", {})
 	var suggestion: String = _unserved_need(city_map, texts)
 	if suggestion.is_empty():
 		suggestion = _disconnected_building(city_map, texts)
+	if suggestion.is_empty():
+		suggestion = family_goal
 	if suggestion.is_empty():
 		suggestion = _affordable_building(city_map, texts)
 	if suggestion.is_empty():

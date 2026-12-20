@@ -21,6 +21,7 @@ environment = SubResource("Environment_1")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 light_energy = 0.75
 shadow_enabled = true
+directional_shadow_mode = 1
 directional_shadow_max_distance = 120.0
 
 [node name="CameraRig" type="Node3D" parent="."]

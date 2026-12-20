@@ -203,7 +203,7 @@ func _create_onboarding_hint() -> void:
 	_hint.setup(_hud)
 	_hint.register_target(HINT_TARGET_BUILD, _build_button)
 	_hint.register_target(HINT_TARGET_FAMILY, _family.get_happiness_chip())
-	_hint.enable_next_goals(_city_map)
+	_hint.enable_next_goals(_city_map, _family.get_next_goal)
 
 
 func _configure_camera() -> void:
@@ -390,14 +390,9 @@ func _style_games_button(button: Button) -> void:
 			button.add_theme_stylebox_override(state, style)
 
 
-## Where the family members stand (cars give way to them).
+## Where the residents and neighbours stand (cars give way to them).
 func _family_positions() -> Array[Vector3]:
-	var positions: Array[Vector3] = []
-	for member: FamilyMember in _family.get_members():
-		var actor: MemberActor = _family.get_actor(member.id)
-		if actor != null and actor.get_visited_building().is_empty():
-			positions.append(actor.global_position)
-	return positions
+	return _family.get_people_positions()
 
 
 # --- Build mode --------------------------------------------------------------------

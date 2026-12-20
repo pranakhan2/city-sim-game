@@ -1,7 +1,8 @@
 # City Sim Game (working title)
 
-A cosy 3D city builder and family life sim. Build a town, move a family in
-and make their lives better - paid for not by waiting or spending real money,
+A cosy 3D city builder and family life sim. Build a town around a single
+newcomer, help them make friends, fall in love and grow a family of any
+kind over generations - paid for not by waiting or spending real money,
 but by playing short casual mini-games (match-3, memory, merge and more)
 hosted by the buildings in your city.
 
@@ -20,8 +21,8 @@ menu, shared mini-game framework.
 Milestone 2 (City builder): grid city with roads, 20 buildings over levels
 1-8, build catalogue with placement ghost, road painting, bulldoze/move,
 building info cards that launch hosted mini-games.
-Milestone 3 (Family): the Pebblebrooks (Ada, Rowan and Pip) live in the
-city. Their five needs fall slowly while the city is open; they walk the
+Milestone 3 (Family): residents live in the city (originally a fixed
+family; now generational - see "Residents" below). Their five needs fall slowly while the city is open; they walk the
 roads to buildings that help, show a thought bubble ("Food?") when nothing
 in town does, and earn city xp while the family is happy. Tap a member for
 their card (needs, Care with supplies, Follow, Send to...); the heart on the
@@ -34,10 +35,21 @@ Furniture decides how well the house restores the family's needs - the
 item would change. Family members who are at home stand by their
 favourite furniture; tap them for their card. Settings (main menu) has
 camera rotate speed, invert rotation and a reset-save option.
+Residents (generational life sim): a new game starts with one random
+adult resident (name, looks, trait, gender and pronouns, who they are
+attracted to). Named neighbours stroll between cafés, parks and other
+social places; say hello, chat, give gifts, hang out and go on dates.
+Friendships grow into dating, partners, moving in and a wedding (any
+couple; people who aren't attracted to each other stay friends). Anyone
+can adopt; a couple living together can also welcome a baby; you name the
+child. Children grow up (child, teen, adult, elder) while you play, elders
+pass away gently and heirs carry on - if nobody is left, a newcomer moves
+into the same town. The family tree keeps every generation. Settings has
+"Pause aging". Old saves are migrated.
 Onboarding and QA pass: new players get a short, skippable guide - the
-family welcomes them, then small goals (lay a road, build the café, play
-Café Match, check the family's needs, visit the home), each with a small
-reward. Afterwards a "Next:" chip under the HUD always suggests what to do
+newcomer welcomes them by name, then small goals (lay a road, build the
+café, play Café Match, check their needs, visit the home, meet a
+neighbour), each with a small reward. Afterwards a "Next:" chip under the HUD always suggests what to do
 ("Pip wants some fun - build something for Fun", "Reach level 3 to unlock
 the Market Hall"). The free level cap is shown on the level chip, full-game
 mini-games explain why they are locked, level-ups earned in a mini-game are
@@ -74,7 +86,10 @@ Tap a building for its info card. **Build** opens the catalogue: pick a
 building, tap where it goes, then tap it again (or press Place). Drag from
 the road ghost to draw a line of road. `R` rotates, `Enter` places, `Esc`
 backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
-Tap a family member for their card; **Send to...** then tap a building to
+Tap a resident for their card (Needs / Life tabs, People, Grow the
+family); tap a neighbour for theirs (Say hello, interactions, the next
+romantic step). The heart on the HUD opens the household panel (People,
+Family tree, Grow the family). **Send to...** on a resident's card, then tap a building to
 send them there; **Follow** keeps the camera on them (drag the map to stop).
 A building's card lists who is inside - tap a name for their card.
 **Games** lists every mini-game with Play / Go / Build.
@@ -120,7 +135,10 @@ F3 / backquote. The panel has tabs:
 - **Misc** - hide the game UI for screenshots, hide the debug UI for 5 s,
   mute all audio, skip / restart the first-time guide, build and device
   info, the last 50 warnings and errors, and **Turn debug mode off**.
-- **Family** - set needs high, low or per need, send everyone home.
+- **Family** - ageing and friendship time-lapse, Pause aging, pick a
+  resident / other person, next life stage, adopt / baby now, pass away
+  (one or everyone -> newcomer), start over with a new random resident,
+  meet / full points / next step / wedding now, new neighbours, needs.
 
 Other systems can add their own tabs and controls - see "Debug mode" in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -152,7 +170,7 @@ core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManage
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch
 city/              City scene: grid rules, CityMap API, view, build tools, play badges, Games list logic
   ambient/         Cosmetic cars and townsfolk (lanes, population scaling, traffic, crowd)
-family/            Family: needs rules, members, walking characters, controller
+family/            Residents: model, life stages, relationships, household rules, migration, characters, controller
 home/              Home interior: furniture grid and comfort rules, room view, decorating
 minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
 minigames/example/ "Tap Rush" - template showing how to build a mini-game

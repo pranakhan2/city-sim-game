@@ -53,6 +53,21 @@ signal family_viewed(member_id: String)
 ## The home interior finished opening (emitted by the home scene).
 signal home_entered
 
+## A household resident met a neighbour for the first time (FamilyController).
+## The onboarding guide's "meet a neighbour" step listens.
+signal resident_met(resident_id: String, other_id: String)
+
+## A relationship moved on to [param stage] (e.g. "friend", "married").
+signal relationship_changed(resident_id: String, other_id: String, stage: String)
+
+## Someone joined or left the household (moved in, a child, a passing, a
+## newcomer, moving out). Read the household again if you show it.
+signal household_changed
+
+## A resident passed away peacefully; [param memorial] is their family
+## history entry (see family/household.gd).
+signal resident_passed(resident_id: String, memorial: Dictionary)
+
 
 # --- Mini-games --------------------------------------------------------------
 

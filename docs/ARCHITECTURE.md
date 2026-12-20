@@ -3,13 +3,13 @@
 ## Folder layout
 ```
 core/            Autoload singletons and shared code (owned by foundation)
-  art/           PlaceholderArt factory (procedural meshes/colours)
+  art/           PlaceholderArt factory (procedural meshes/colours), MeshParts (merges shapes into one mesh), TownBatch (MultiMesh town drawing)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
   debug/         DebugMode autoload, DebugRegistry, DebugCheats, DebugPresets, frame stats, log capture
 city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController,
                  MinigameMarkers (play badges), GamesDirectory (Games list logic)
   ambient/       AmbientLife: cosmetic cars (CarTraffic) and townsfolk (PedestrianCrowd), RoadLanes, AmbientPopulation
-family/          FamilyController, MemberActor (walking + autonomy), FamilyMember, NeedsLogic
+family/          FamilyController, MemberActor (walking + autonomy), NeighbourActor, NeedsLogic, Resident + household model (Household, HouseholdLife, LifeStages, RelationshipRules, HouseholdRules, ...), FamilyDebug
 home/            Home interior: HomeScene, HomeRoomView, HomeDecorator, HomeLayout, HomeComfort, HomeStore
 minigames/
   common/        MinigameBase, MinigameResult, results panel, pause menu
@@ -69,6 +69,10 @@ is private.
 | `need_changed(member_id: String, need: String, value: float)` | FamilyController | 0..100; emitted when a need moves by a whole point (not every frame). |
 | `family_viewed(member_id: String)` | FamilyController | Member card opened (`""` = family panel). Onboarding's "check on the family" step. |
 | `home_entered` | HomeScene | End of the home interior's `_ready`. Onboarding's "visit our home" step. |
+| `resident_met(resident_id: String, other_id: String)` | FamilyController | A resident met someone for the first time. Onboarding's "meet a neighbour" step. |
+| `relationship_changed(resident_id: String, other_id: String, stage: String)` | FamilyController | A relationship reached a new stage. |
+| `household_changed` | FamilyController | Someone joined, moved in / out or passed away. |
+| `resident_passed(resident_id: String, memorial: Dictionary)` | FamilyController | `memorial` is the family-history entry. |
 | `minigame_requested(minigame_id: String)` | anyone (e.g. a building tap) | SceneRouter opens it. |
 | `minigame_finished(minigame_id: String, result: MinigameResult)` | MinigameBase.finish | Economy grants `result.rewards`. |
 | `state_changed` | GameState mutators | SaveManager debounces into an autosave. |
@@ -133,14 +137,14 @@ presses never move the camera.
 
 ### PlaceholderArt (`core/art/placeholder_art.gd`, static)
 - `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
-- `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground, front (door) facing +z; the definition's `style` picks the look (`block`, `house`, `shop`, `park`, `plaza`, `tree`, `bench`, `flowers`, `fountain`, `road`)
-- `create_road_piece(connections: int) -> Node3D` - one road cell; `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
+- `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground, front (door) facing +z; the definition's `style` picks the look (`block`, `house`, `shop`, `park`, `plaza`, `tree`, `bench`, `flowers`, `fountain`, `road`). The node holds ONE MeshInstance3D (`MESH_NODE_NAME`, "Mesh") with the merged mesh of `get_building_mesh(def) -> Mesh` (cached per look); `casts_shadow(def) -> bool` (roads, benches, flower beds, fountains: no)
+- `create_road_piece(connections: int) -> Node3D` - one road cell (one merged mesh, `get_road_mesh(connections) -> Mesh`); `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
 - `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working (not used on play buildings: their badge shows it)
 - `is_play_building(definition) -> bool` - hosts a mini-game registered in `minigames.json`; such buildings get a **rooftop play sign** (accent-coloured roof trim + a sign board with a white "play" triangle, sizes in `data/markers.json` "sign") added by `create_building*`; `get_play_accent_colour()` (the shared "play" colour, `markers.json`)
 - Ambient actors, each ONE merged vertex-coloured mesh (one draw call), cached per look: `create_vehicle_mesh(style, colour) -> Mesh` (`VEHICLE_CAR` / `VEHICLE_VAN` / `VEHICLE_BUS`; origin on the ground, front +z), `get_vehicle_length(style)`, `create_townsperson_mesh(body, hair = transparent) -> Mesh` (same build as `create_person`), `get_vertex_colour_material()`
 - `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
-- `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head
-- `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin), `create_box(size, colour)`
+- `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head. One merged mesh (the `create_townsperson_mesh` one) under the node: move / turn / scale / hide the node, there are no per-part children
+- `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin; ONE mesh, checker in vertex colours, `get_ground_mesh(cells)`), `create_box(size, colour)`
 - `create_furniture(definition, cell_size) -> Node3D` - a piece from data/furniture.json (style: chair, armchair, sofa, bed, bunk_bed, table, fridge, stove, counter, screen, bookshelf, game_table, piano, lamp, rug, side_table, plant, fern); origin at footprint centre, front +z
 - `create_room(cells, cell_size, wall_height) -> Node3D` - board floor centred on the origin plus walls along the north (-z) and west (-x) edges
   (both built in `core/art/placeholder_furniture.gd`, `PlaceholderFurniture`)
@@ -184,7 +188,7 @@ var route: Array[Vector2i] = map.find_path(
 
 ### City scene internals (`city/`, not for other systems)
 `city.gd` wires the nodes and routes taps (build mode first, else the
-building info card); `CityView` draws from CityMap; `BuildController` runs the
+building info card); `CityView` draws from CityMap (ground mesh + a `TownBatch`, see "Rendering and performance"); `BuildController` runs the
 catalogue / placement ghost / road painting / bulldoze-move tools and drives
 `BuildMenu`. The building info card refreshes when the map changes and
 closes if its building was removed or moved; a hosted game that needs the
@@ -276,71 +280,132 @@ Resource chips, level + xp bar, Menu button; updates itself from EventBus.
 - `format_amount(amount) -> String` (static, thousands separators)
 - The level chip shows "Full game: more levels" (with a tooltip) while `GameState.is_at_free_level_cap()`.
 
-#### Family (`family/`, Milestone 3)
-`FamilyController` (node "Family" in the city scene, created by `city.gd`)
-owns the members, their characters and the family UI. Nothing of it exists
-outside the city scene, which is why needs only decay while the city is
-open (not in mini-games, menus, or while the game is closed).
+#### Family / residents (`family/`)
+The household is a generational life sim built from node-free logic
+classes (smoke-tested in `tests/test_residents.gd`) plus a scene layer that
+only exists in the city. Tunables: `data/family.json`.
 
-- `setup(city_map, camera_rig, hud, toast)` - called once by city.gd
-- `handle_tap(screen_position) -> bool` - city.gd calls it after build mode; consumes taps on members (opens the card) and the building tap of "Send to"
-- `open_member_card(member_id)`, `close_cards()`, `set_build_mode(active)` (closes cards, stops following, disables the chip)
-- `get_visitor_names(building) -> PackedStringArray`, `get_visitors(building) -> Array[Dictionary]` (`{"id", "name", "colour"}`) - who is inside (the building info card shows each as a button that opens their card)
-- `get_member_ids_at_home() -> PackedStringArray` (at the house door or inside it; handed to the home interior), `save_now()`
-- `get_covered_height()`, `get_card_member_id()`, `get_focus_point()` - for keeping the carded member visible above the card
-- `get_happiness_chip() -> Control` - the HUD heart, so the onboarding hint can point at it
-- `get_members() -> Array[FamilyMember]`, `get_member(id)`, `get_actor(id) -> MemberActor`, `get_happiness() -> float`
-- `care(member_id, action_id) -> bool` - spends the care action's cost via Economy, restores needs, no xp
-- `send_member_to(member_id, building) -> String` - "" or a player-facing refusal
-- signals `card_opened` (city closes its info card), `visitors_changed` (city refreshes an open info card)
+**Node-free model and rules**
+- `Resident` - one person (household member or named neighbour): id,
+  first name, surname, gender (`woman` / `man` / `non_binary`), attraction
+  (genders they can fall for), colours, trait, life `stage` +
+  `stage_progress` (0..1), needs, `parent_ids`, `generation`, `origin`
+  (first / newcomer / neighbour / moved_in / adopted / born). Pronouns come
+  from the gender's data; `fill_text("{name} ... {their} ...", other)` fills
+  name/pronoun fields (`{They}`, `{is}`, `{s}` for verbs ...).
+  `from_dict` / `to_dict`.
+- `ResidentGenerator` - random people from data (names, colours, traits,
+  gender weights, attraction chances); `make_newcomer`, `make_neighbour`,
+  `make_compatible_with` (guarantees each single grown-up has someone who
+  could date them).
+- `LifeStages` - child -> teen -> adult -> elder (minutes of play per
+  stage, age range, figure scale, walk speed, elder grey hair);
+  `advance(resident, seconds)` returns grew_up / passed;
+  `advance_without_passing` (indoors).
+- `RelationshipRules` - stages stranger -> acquaintance -> friend ->
+  dating -> partner -> living_together -> married, points per stage,
+  automatic vs. player-chosen ("romantic") steps and their gates,
+  interactions (chat / gift / hang out / date: points, cooldown, cost),
+  `are_mutually_attracted`, `get_status(actor, other, ...)` -> stage,
+  progress, state (`not_met` / `growing` / `ready` / `blocked` / `friends`
+  / `complete`), next action text, missing requirements and a hint.
+- `HouseholdRules` - household cap, life-quality multiplier (happiness,
+  home comfort, amenities -> 0.5..1.6x), beds (sleeping places from
+  furniture), requirement checks, child status (adopt for anyone; baby for
+  a couple living together), neighbour population (`top_up_neighbours`),
+  unique names.
+- `Household` - members, neighbours, relationships (`"a|b"` ->
+  `{stage, points, met_at}`), history (memorials and people who moved out),
+  play clock, cooldowns; `from_save` / `from_game_state` /
+  `save_to_game_state`, `move_in`, `move_out`, `pass_away`,
+  `welcome_newcomer`, `get_lead`, `get_partner_id`.
+- `HouseholdMigration` - converts version-1 saves (fixed family of three
+  from data) into residents with a relationship (see Save format).
+- `HouseholdLife` - the one service every caller uses (city controller,
+  home scene, debug tools): `ensure_someone_lives_here`, `advance_time(seconds,
+  aging_rate, allow_passing)`, `meet`, `add_shared_time`,
+  `get_interaction_refusal` / `apply_interaction`, `get_status`,
+  `take_step(actor, other, context, force)`, `set_relationship_stage`,
+  `get_child_status` / `welcome_child`, `pass_away`, `move_out`,
+  `top_up_neighbours`, `suggest_name`. Every change returns **events**
+  (`{"type": first_resident | newcomer | grew_up | passed | met | stage |
+  moved_in | married | child | moved_out, ...}`) for the caller to show.
+  Costs are not spent here: the caller pays through `Economy`.
+- `LifeContext` - what the rules need to know about the world right now
+  (per-person happiness, home comfort 0..1, connected social places,
+  meeting place name, sleeping places).
+- `HouseholdPresenter` - every player-facing text and UI data dictionary
+  (cards, People rows, family tree, next goal, moment cards, toasts).
 
-`MemberActor` (one per member) is the visible character and its autonomy:
+**City scene layer.** `FamilyController` (node "Family" in the city scene,
+created by `city.gd`) owns the `HouseholdLife`, one `MemberActor` per
+resident, one `NeighbourActor` per neighbour and the household UI. Each
+frame: needs decay, ageing (`0` when Settings > Pause aging, else
+`DebugCheats.aging_speed()`), happy xp; every 0.5 s grown-ups inside a social
+place grow closer to neighbours standing at it (first time = they meet);
+every 2 s the `LifeContext` is rebuilt (`HomeStore.get_comfort_score()`,
+beds from `HomeStore.get_item_ids()`, connected social places).
+- `setup(city_map, camera_rig, hud, toast)`; `handle_tap(screen_position)
+  -> bool` (residents and visible neighbours are tap targets)
+- `open_member_card(id)` (a neighbour id opens their card),
+  `open_person_card(id)`, `open_people_panel(id = "")`,
+  `open_child_flow(parent_id = "")`, `open_family_tree()`, `close_cards()`,
+  `set_build_mode(active)`
+- `get_visitors(building)` (residents inside + neighbours at the door),
+  `get_visitor_names`, `get_member_ids_at_home()`, `get_people_positions()`
+  (cars give way), `save_now()`, `get_covered_height()`,
+  `get_card_member_id()`, `get_focus_point()`, `get_happiness_chip()`,
+  `get_next_goal()` (fed to the next-goal chip)
+- `get_life()`, `get_context()`, `get_members() -> Array[Resident]`,
+  `get_member(id)`, `get_actor(id) -> MemberActor`,
+  `get_neighbour_actor(id)`, `get_moments()`, `get_actor_id()` (the
+  grown-up doing the socialising), `get_happiness()`
+- actions: `care`, `send_member_to`, `say_hello(member, neighbour)` (walks
+  over; they meet on arrival), `interact(member, other, interaction_id)`,
+  `take_relationship_step(member, other)`, `welcome_child(parent, route,
+  name, gender)`, `move_out(member)`
+- `apply_events(events)` - show the results of a change made directly
+  through `get_life()` (debug tools)
+- signals `card_opened`, `visitors_changed`
+
+Events become moments (`MomentCard`: wedding, child, grew up, farewell,
+newcomer, moved in - a short tweened card with procedural hearts /
+sparkles / petals from `MomentArt`), toasts, sounds (AudioManager ids
+`member_selected`, `star_earned`, `level_up`, `need_restored`,
+`panel_open`) and EventBus signals. A wedding sends the couple to the
+first standing venue in `wedding.venues`. A passing fades the figure out,
+places the keepsake item (`HomeStore.give_item`) if there is room, and if
+nobody is left a newcomer arrives (city and home untouched).
+
+`MemberActor` (one per resident) is the visible character and its autonomy:
 think (lowest need below `seek_threshold` that a reachable working building
-serves; biggest restore first, shorter walk on ties) -> walk the road path
-(`find_path` between entrance cells, door to door) -> visit (figure hides,
-"Ada: Food" bubble over the door, needs restored at the building's `serves`
-rate) -> think again / stroll / walk home. Nothing serves a need: a
-"Food?" thought bubble and the card says "nothing in town offers it yet"
-(or "can't get there by road" when the only places are unreachable).
-`map_changed`: walks are re-routed from the nearest road, a removed or moved
-target makes them re-think, a removed building ends the visit, and a member
-stranded off the roads hops home. A house without a road keeps everyone home.
-Members inside a building are not tap targets: a tap there opens the
-building's card (which lists who is inside).
-Public: `member`, `get_activity_text()`, `is_at_home()`, `get_pick_position()`,
-`get_pick_height()`, `get_visited_building()`, `send_to(building) -> String`,
-`reset_to_home()`; signals `need_satisfied(actor, need)`, `visit_changed(actor)`.
+serves) -> walk the road path -> visit (figure hides, bubble over the door,
+needs restored) -> think again / stroll / walk home. Size, walk speed and
+hair follow the life stage (`refresh_look()` after growing up). Extra
+public API: `go_to_event(building)`, `fade_away(on_done)`, `get_slot()`.
+`NeighbourActor` walks between social places, stays a while, shows a name
+tag ("New face" until met, coloured by closeness), and can `hold(seconds)`
+for a resident coming to say hello.
 
-`NeedsLogic` (node-free, smoke-tested in `tests/test_family_needs.gd`) holds
-every rule: `decay`, `restore` (clamped 0..100), `needs_to_seek`,
-`lowest_need`, `visit_restore`, `is_visit_over`, `member_score` /
-`member_mood` / `mood_for_score`, `family_happiness` (average of member
-averages), `tick_happy_xp`, `is_satisfy_bonus_due`, `cap_to_daily_allowance`,
-care actions, need names / colours / bubble words.
-`FamilyMember` (node-free) is one member's data with `from_dict` / `to_dict`
-and `create_starting_family`.
+UI (`ui/family/`, display only): `MemberCard` (Needs / Life tabs: stage,
+age bar, relationships, People, Grow the family, Move to own place),
+`FamilyPanel` (all residents + People / Family tree / Grow the family),
+`PersonCard` (a neighbour or housemate as seen by the socialising grown-up:
+stage bar, hint, missing requirements, Say hello, interactions with cost
+and cooldown, the next romantic step), `PeoplePanel` (known people with
+their next step, new faces), `NewChildPanel` (adopt / baby, then naming
+with pronoun choice, editable LineEdit with on-screen keyboard, Shuffle),
+`FamilyTreePanel` (generations, memorial rings), `MomentCard`,
+`HappinessChip`.
 
-Progression (all values in `data/needs.json` "progression"): `happy_xp` per
-`happy_interval_seconds` of open-city time while happiness >= `happy_threshold`;
-`satisfy_bonus_xp` when a member lifts a need from below the seek threshold to
-`satisfied_value` at a building, at most once per member and need per
-`satisfy_bonus_cooldown_seconds` (real time, saved); all family xp is capped
-by `daily_xp_cap` per calendar day. Care actions never give xp. No failure
-states: low needs only mean sad moods and no bonus.
+Home: `home/home.gd` builds a `HouseholdLife` from GameState, shows the
+residents at home (stage size, grey hair), ages them while open but never
+lets anyone pass indoors, and saves the household back.
 
-Saving: members go to `GameState.family` (shape below) every 15 s, after
-care, on every visit start/end and when the city scene closes - so a
-mini-game round trip keeps needs exactly. **Positions are not saved**: every
-time the city scene opens (new session, after a mini-game, after a load)
-the family starts at home. An empty `GameState.family` (new game) gets the
-starting family from `data/family.json`.
-
-Family UI (`ui/family/`, display only, driven by FamilyController):
-`MemberCard` (name, trait, mood, activity, five need bars, Care / Follow /
-Send to; slim "tap a building" prompt mode), `FamilyPanel` (all members with
-mood and lowest need; a row opens that member's card), `HappinessChip` (heart
-+ % on the HUD resource bar; opens the panel). Follow keeps the camera on the
-member until the player drags the map or presses Stop following.
+Progression (`data/needs.json` "progression") is unchanged: happy xp per
+interval while happiness >= threshold, satisfy bonus, daily cap; care never
+gives xp. Saving: every 15 s, after every event and when the scene closes.
+Positions are not saved.
 
 ## Home interior (`home/`, Milestone 5a)
 Opened from the family house's info card ("Enter home" ->
@@ -386,17 +451,20 @@ A light, skippable first-time guide, then a permanent "next goal" chip.
 
 - `Onboarding` (autoload, `onboarding_controller.gd`) walks the steps in
   `data/onboarding.json`: welcome (button) -> lay a road -> build the café
-  (skipped if it already stands) -> play Café Match -> check on the family ->
-  visit the home. A step completes on its EventBus event (`building_placed`,
-  `minigame_finished`, `family_viewed`, `home_entered`) - in whatever scene it
+  (skipped if it already stands) -> play Café Match -> check on the resident ->
+  visit the home -> meet a neighbour. A step completes on its EventBus event
+  (`building_placed`, `minigame_finished`, `family_viewed`, `home_entered`,
+  `resident_met`) - in whatever scene it
   happens, which is why it is an autoload - and grants its `reward` via
   `Economy.grant`. API: `is_active()`, `is_over()`, `get_current_step()`
-  (texts filled with the family's names), `get_step_number()`,
+  (texts filled from the saved household: `{first_name}` = the lead
+  resident, `{surname}`, `{names}`), `get_lead_resident()`, `get_step_number()`,
   `get_step_count()`, `press_step_button()`, `skip()`,
   `consume_pending_celebration()`, `get_next_goal_texts()`; signals `changed`,
   `step_completed(step, reward)`.
 - `OnboardingHint` (CanvasLayer 12, created by city.gd and home.gd) shows the
-  step as a speech bubble from a family member below the HUD: goal, help
+  step as a speech bubble from the lead resident (step `"speaker": "lead"`)
+  below the HUD: goal, help
   text, reward, Skip guide (confirmation) and a minimise button. It never
   blocks input outside itself: the highlight around a registered target
   (`register_target("build_button" | "family_chip", control)`) ignores the
@@ -546,8 +614,8 @@ static func register_debug_controls() -> void:
     DebugMode.register_action("Family", "All needs full", set_all_needs.bind(100.0))
     DebugMode.register_slider("Family", "Hunger (everyone)", 0.0, 100.0, 1.0,
         average_need.bind("hunger"), func(value: float) -> void: set_need("hunger", value))
-    DebugMode.register_toggle("Family", "Fast ageing", func() -> bool: return _fast,
-        func(on: bool) -> void: _fast = on)   # e.g. for the family rework
+    DebugMode.register_toggle("Family", "Some switch", func() -> bool: return _on,
+        func(on: bool) -> void: _on = on)
 ```
 
 Built-in tabs: **Perf** (readout toggle and corner, live numbers + graph,
@@ -558,8 +626,81 @@ score/thresholds, Win 1/2/3 stars through `finish()` with
 `DebugMinigameSection.score_for_stars`, quit), **Save** (save, reload, reset,
 presets, export/import JSON), **Misc** (hide game UI, hide debug UI 5 s, mute,
 skip/restart onboarding, build/device info, log, turn off), **Family**
-(`family/family_debug.gd`: all needs full/low/empty, one need for everyone,
-everyone home - the family rework should replace this file).
+(`family/family_debug.gd`, a custom-built tab: live household summary;
+ageing speed (0-300x, `DebugCheats.aging_multiplier`), friendship speed
+(`DebugCheats.relationship_multiplier`) and the Pause aging setting; pick a
+resident and another person; next life stage / almost at the end of the
+stage; adopt or baby now; pass away (selected / everyone -> newcomer);
+start over with a new random resident; meet now, full points, take the
+next step (forced), wedding now; new neighbours; needs full/low/empty, per
+need, everyone home. In the city it changes the live controller (moments
+play); elsewhere it edits the saved household).
+
+## Rendering and performance
+Targets: phones and the single-threaded web build on the `gl_compatibility`
+renderer, where draw calls (CPU) cost far more than triangles. Budgets
+(draw calls include shadow passes and the 2D UI; measure with
+`tools/benchmark_city.sh` or the debug Perf tab): **empty starting city
+< 100 draw calls (now ~50, 16 of them 3D); full 24x24 city a few hundred
+at most (now ~105-140, 80-115 of them 3D) and < 150k primitives (now
+~50-65k); menu backdrop and home similar (3D: ~35 and ~10); placing one
+road or building < a few ms** (now ~2 ms for the view, ~3-4 ms in all, on
+a desktop CPU). The main menu's 2D UI alone is ~215 draw calls - the next
+thing to look at there.
+
+How the city is drawn:
+- **Ground**: one mesh for the whole district (`PlaceholderArt.create_ground`;
+  the checkerboard is vertex colours) plus one outskirts box. Neither casts
+  shadows.
+- **Buildings and roads**: `TownBatch` (`core/art/town_batch.gd`, used by
+  `CityView` and `MenuBackdrop`). Every look - a building id, or a road
+  piece's 4-bit connection mask - has ONE cached merged mesh, and every
+  copy of it in a chunk of `CHUNK_CELLS` cells (24 = the whole current
+  district) is an instance of one `MultiMeshInstance3D`. So draw calls
+  scale with the number of different looks on screen, not with the number
+  of buildings. `rebuild(grid, hidden_origin)` runs on every map change
+  (deferred, once per frame): it only recomputes instance transforms and
+  re-uploads MultiMeshes whose instances changed - no vertex work, no
+  node churn. There are no per-building nodes: picking uses CityMap's
+  boxes (`pick_building`), the moved building is left out via
+  `hidden_origin`, warning "!" labels are kept per building origin.
+- **Merged meshes**: `MeshParts` (`core/art/mesh_parts.gd`) collects boxes,
+  cylinders, spheres, prisms, capsules (low-poly: `LOW_POLY_*` /
+  `SMALL_*` segment counts) and bakes them into one vertex-coloured
+  `ArrayMesh` using the single shared `PlaceholderArt.get_vertex_colour_material()`.
+  Buildings, road pieces, the ground, furniture, the room shell, cars,
+  townsfolk and family members are all built this way.
+- **Ghosts** (build mode, home decorating) are separate `create_building` /
+  `create_furniture` nodes with `apply_ghost_look` (overrides the merged
+  mesh's material) - a handful of draw calls, only while placing.
+- **Shadows**: one directional light per scene. City: 2 PSSM splits,
+  max distance 120 (4 splits doubled every caster's cost). Home: orthogonal,
+  40. Menu: orthogonal, 80. `directional_shadow/size.mobile` is 2048.
+  Small or flat things do not cast (`PlaceholderArt.casts_shadow`, ground,
+  outskirts, island, markers, ghosts); ambient actors follow
+  `ambient.json` `cast_shadows`.
+- Avoid: transparent materials on anything numerous (they are sorted and
+  never batched), unique materials per object, default-detail
+  `SphereMesh` / `CapsuleMesh` / `CylinderMesh` (64 segments: a single
+  default sphere is ~2k triangles), one node per small part.
+
+Rules when adding art (placeholder or real models):
+1. **One mesh + one shared material per object.** Bake a model's parts into
+   a single mesh/surface (vertex colours or one texture atlas shared by the
+   whole town); return it from `PlaceholderArt.get_building_mesh` /
+   `get_road_mesh` so `TownBatch` instances it. Keep `create_building`
+   returning a Node3D wrapping that mesh (ghosts and previews use it).
+2. **Repeats go through MultiMesh** (TownBatch does this for anything placed
+   on the grid). Decoration scattered inside a building belongs in that
+   building's mesh.
+3. **Low poly**: roughly < 300 triangles for decor, < 1.5k for a big
+   building; rounded parts at `MeshParts` segment counts.
+4. **Shadows**: only things big enough to matter cast; add a style to
+   `STYLES_WITHOUT_SHADOW` for flat/small ones.
+5. **Moving actors** are one merged mesh each (cars, people); prefer
+   MultiMesh if crowds grow past ~50.
+6. Re-run `tools/benchmark_city.sh` and compare with the numbers above
+   before and after an art change.
 
 ## UI theme
 `ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
@@ -621,7 +762,7 @@ documented `_example_entry`.
 | `buildings.json` | Building catalogue: id, name, category (catalogue tab), cost, build_xp, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, optional buildable / removable, style, colour, height. |
 | `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
 | `needs.json` | Needs (id, name, icon_text for bubbles, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
-| `family.json` | Starting family: surname, default_start_need, members (id, name, colour, hair_colour, scale, trait, start_needs) and traits (name, description, decay_multipliers). |
+| `family.json` | Residents: `household` (cap, start needs/progress), `genders` (weights, pronouns), `names`, `attraction` chances, `appearance` palettes and elder hair, `traits`, `life_stages` (minutes, ages, scale, walk speed), `relationships` (stages, points, romantic steps and their gates, interactions), `growth` (life-quality multiplier), `children` (requirements, cost, teen chance), `sleeping_places` (beds), `neighbours` (population, social places, timings), `wedding` venues, `keepsake_item`, `menu_strollers`, `legacy` (v1 save migration). |
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
 | `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
 | `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
@@ -639,19 +780,37 @@ info card as buttons (each opens `open_member_card`), and calls
 `top_inset` from the HUD, and calls `keep_in_view` when a panel opens or
 changes subject.
 
+`city.gd` also feeds `get_people_positions()` to ambient traffic and
+`get_next_goal` to the next-goal chip.
+
 `family/` only uses the `CityMap` API above (notably `get_family_home`,
 `get_buildings_serving`, `get_building_entrance_cell`, `find_path`,
 `cell_to_world`, `get_building_door_world`, signal `map_changed`). It adds its
 own node to the city scene rather than reaching into city nodes.
 
 ## Save format
-One JSON object: `{"version": 1, "saved_at": <unix time>, "state": {...}}`
+One JSON object: `{"version": 2, "saved_at": <unix time>, "state": {...}}`
 where `state` is `GameState.to_save_dict()` (resources, city_xp, buildings
 with `cell` as `[x, y]`, family, full_game_unlocked, systems).
-Family entries: `{"id", "name", "colour": "#rrggbb", "hair_colour", "scale",
-"trait", "needs": {need: float}, "bonus_times": {need: unix seconds}}`
-(trait details are looked up from `family.json` on load). System section
-`"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap).
+`family` holds the residents living at home: `{"id", "name", "surname",
+"gender", "attraction": [genders], "colour": "#rrggbb", "hair_colour",
+"trait", "stage", "stage_progress", "needs": {need: float}, "bonus_times":
+{need: unix seconds}, "parents": [ids], "generation", "origin"}` (trait
+details and pronouns are looked up from `family.json` on load). System
+section `"household"`: `{"surname", "neighbours": [resident dicts],
+"relationships": {"a|b": {"stage", "points", "met_at"}}, "history":
+[{"kind": "memorial" | "moved_out", "id", "name", "surname", "gender",
+"colour", "generation", "stage", "age", "partner_names", "parents",
+"child_names", "at"}], "next_id", "play_seconds", "cooldowns": {"a|b|interaction":
+play second}}`. System section `"family"`: `{"xp_day": "YYYY-MM-DD", "xp_today": int}` (daily xp cap).
+**Migration v1 -> v2** (`SaveManager._migrate` -> `HouseholdMigration`):
+the old fixed family (ids/names/colours/scale/trait/needs) becomes
+residents - genders and attraction from `family.json` "legacy" (unknown
+members: non-binary, open attraction), small members (scale below
+`child_scale_below`) become children with the legacy parents, the legacy
+couple is married, everyone keeps their needs and the surname is kept. The
+same conversion runs defensively in `Household.from_save` for imported
+old JSON without a version.
 System section `"home"`: `{"furniture": [{"id", "cell": [x, y], "rotation"}]}`
 (missing = the starter set; written on the first home visit or change). System
 section `"city"`: `{"starting_layout_placed": bool, "announced_level": int}` -
@@ -667,6 +826,7 @@ fields load as new-game defaults; a corrupt file is moved to
   (`extends TestCase`, methods `test_*`, helpers `assert_true/false/eq`).
   Each test gets a fresh new game; saves go to a scratch file. Exits non-zero
   on failure or any script error.
+- `tools/benchmark_city.sh [WxH]` - prints a table of draw calls, primitives, objects, nodes, frame times (headless and xvfb software GL) and single-placement time for the city (fresh / small town / big city / end game presets, default and zoomed-out camera), main menu and home. Runner: `tools/benchmark/benchmark_runner.tscn -- <city|menu|home>:<preset> [default|far|near|ghost] [shot.png]`.
 - `tools/screenshot.sh <res://scene.tscn> <out.png> [WxH] [frames]` - renders
   under xvfb with software GL. Reads your save, never writes it.
 

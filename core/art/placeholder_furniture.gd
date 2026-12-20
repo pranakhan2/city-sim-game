@@ -5,7 +5,8 @@
 ##
 ## Each piece is built from boxes, cylinders and spheres inside its
 ## footprint (width x depth in world units) and height, so it scales with
-## the data. Origin at the footprint centre on the floor; the front (where
+## the data, and baked into ONE vertex-coloured mesh ([MeshParts], cached
+## per look) - one draw call per piece, one for the whole room shell. Origin at the footprint centre on the floor; the front (where
 ## you sit, open the door, watch the screen) faces +z. Silhouettes are kept
 ## distinct so items read at a glance: a bed has a pillow and headboard, a
 ## sofa arms and a back, a fridge is tall with a handle, and so on.
@@ -132,12 +133,31 @@ const WINDOW_GLASS_COLOUR: Color = Color(0.7, 0.86, 0.96)
 const WINDOW_FRAME_COLOUR: Color = Color(1.0, 1.0, 1.0)
 const WINDOW_FRAME_WIDTH: float = 0.06
 
+## Baked meshes by look (furniture pieces and room shells).
+static var _mesh_cache: Dictionary = {}
+
 
 ## A placeholder piece for [param definition] (data/furniture.json entry),
 ## with footprint cells of [param cell_size] world units.
 static func create(definition: Dictionary, cell_size: float) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = String(definition.get("id", "Furniture")).to_pascal_case()
+	var key: String = "furniture|%s|%s|%s|%s|%s|%s" % [definition.get("id", ""), definition.get("style", ""),
+		definition.get("colour", ""), definition.get("height", ""), definition.get("footprint", ""), cell_size]
+	if not _mesh_cache.has(key):
+		_mesh_cache[key] = _piece_parts(definition, cell_size).commit()
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.name = PlaceholderArt.MESH_NODE_NAME
+	instance.mesh = _mesh_cache[key]
+	# A rug lies flat on the floor: its shadow would be invisible.
+	if String(definition.get("style", "")) == STYLE_RUG:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+	return root
+
+
+static func _piece_parts(definition: Dictionary, cell_size: float) -> MeshParts:
+	var root: MeshParts = MeshParts.new()
 	var footprint: Array = definition.get("footprint", [1, 1])
 	var size: Vector3 = Vector3(float(footprint[0]) * cell_size * FILL, float(definition.get("height", DEFAULT_HEIGHT)), float(footprint[1]) * cell_size * FILL)
 	var colour: Color = PlaceholderArt.colour_from_definition(definition)
@@ -190,13 +210,23 @@ static func create(definition: Dictionary, cell_size: float) -> Node3D:
 static func create_room(cells: Vector2i, cell_size: float, wall_height: float) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Room"
+	var key: String = "room|%s|%s|%s" % [cells, cell_size, wall_height]
+	if not _mesh_cache.has(key):
+		_mesh_cache[key] = _room_parts(cells, cell_size, wall_height).commit()
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.name = PlaceholderArt.MESH_NODE_NAME
+	instance.mesh = _mesh_cache[key]
+	root.add_child(instance)
+	return root
+
+
+static func _room_parts(cells: Vector2i, cell_size: float, wall_height: float) -> MeshParts:
+	var root: MeshParts = MeshParts.new()
 	var half: Vector3 = Vector3(cells.x, 0.0, cells.y) * cell_size / 2.0
 	for x: int in cells.x:
 		for z: int in cells.y:
 			var colour: Color = FLOOR_COLOUR if (x + z) % 2 == 0 else FLOOR_ALT_COLOUR
-			var board: MeshInstance3D = PlaceholderArt.create_box(Vector3(cell_size, FLOOR_THICKNESS, cell_size), colour)
-			board.position = Vector3(x + 0.5, 0.0, z + 0.5) * cell_size - half + Vector3.DOWN * FLOOR_THICKNESS / 2.0
-			root.add_child(board)
+			_box(root, Vector3(cell_size, FLOOR_THICKNESS, cell_size), Vector3(x + 0.5, 0.0, z + 0.5) * cell_size - half + Vector3.DOWN * FLOOR_THICKNESS / 2.0, colour)
 	var width: float = cells.x * cell_size
 	var depth: float = cells.y * cell_size
 	# North wall (runs along x), with a window in the middle.
@@ -212,7 +242,7 @@ static func create_room(cells: Vector2i, cell_size: float, wall_height: float) -
 
 # --- Pieces -------------------------------------------------------------------------
 
-static func _add_chair(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_chair(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var seat_y: float = size.y * SEAT_HEIGHT_RATIO
 	var seat_size: Vector3 = Vector3(size.x * 0.7, size.y * SEAT_THICKNESS_RATIO * 0.5, size.z * 0.7)
 	_box(root, seat_size, Vector3(0.0, seat_y, 0.0), colour)
@@ -223,7 +253,7 @@ static func _add_chair(root: Node3D, size: Vector3, colour: Color) -> void:
 
 
 ## Armchairs and sofas: a padded seat, a back along -z and an arm each side.
-static func _add_sofa(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_sofa(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var seat_top: float = size.y * SEAT_HEIGHT_RATIO
 	var back_depth: float = size.z * BACK_DEPTH_RATIO
 	_box(root, Vector3(size.x, seat_top, size.z), Vector3(0.0, seat_top / 2.0, 0.0), colour)
@@ -237,7 +267,7 @@ static func _add_sofa(root: Node3D, size: Vector3, colour: Color) -> void:
 
 ## A bed with its headboard at -z: frame, mattress, pillow and a blanket
 ## over the foot end. [param lift] raises it (the top bunk).
-static func _add_bed(root: Node3D, size: Vector3, colour: Color, lift: float) -> void:
+static func _add_bed(root: MeshParts, size: Vector3, colour: Color, lift: float) -> void:
 	var bed_height: float = minf(size.y, DEFAULT_HEIGHT)
 	var frame_height: float = bed_height * BED_FRAME_HEIGHT_RATIO
 	var mattress_thickness: float = bed_height * MATTRESS_THICKNESS_RATIO
@@ -253,7 +283,7 @@ static func _add_bed(root: Node3D, size: Vector3, colour: Color, lift: float) ->
 	_box(root, Vector3(size.x * 0.98, PILLOW_THICKNESS * 0.5, blanket_depth), Vector3(0.0, top + PILLOW_THICKNESS * 0.25, size.z / 2.0 - blanket_depth / 2.0), colour)
 
 
-static func _add_bunk_bed(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_bunk_bed(root: MeshParts, size: Vector3, colour: Color) -> void:
 	_add_bed(root, size, colour, 0.0)
 	_add_bed(root, size, colour.darkened(0.15), size.y * 0.55)
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
@@ -261,14 +291,14 @@ static func _add_bunk_bed(root: Node3D, size: Vector3, colour: Color) -> void:
 		_box(root, Vector3(BUNK_POST_SIZE, size.y, BUNK_POST_SIZE), spot, WOOD_COLOUR.darkened(0.1))
 
 
-static func _add_table(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_table(root: MeshParts, size: Vector3, colour: Color) -> void:
 	_box(root, Vector3(size.x, TABLE_TOP_THICKNESS, size.z), Vector3(0.0, size.y - TABLE_TOP_THICKNESS / 2.0, 0.0), colour)
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var spot: Vector3 = Vector3(corner.x * (size.x / 2.0 - TABLE_LEG_SIZE), (size.y - TABLE_TOP_THICKNESS) / 2.0, corner.y * (size.z / 2.0 - TABLE_LEG_SIZE))
 		_box(root, Vector3(TABLE_LEG_SIZE, size.y - TABLE_TOP_THICKNESS, TABLE_LEG_SIZE), spot, colour.darkened(0.2))
 
 
-static func _add_fridge(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_fridge(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var body: Vector3 = Vector3(size.x * 0.8, size.y, size.z * 0.8)
 	_box(root, body, Vector3(0.0, size.y / 2.0, 0.0), colour)
 	var split_y: float = size.y * FRIDGE_SPLIT_RATIO
@@ -277,7 +307,7 @@ static func _add_fridge(root: Node3D, size: Vector3, colour: Color) -> void:
 		_box(root, HANDLE_SIZE, Vector3(body.x * 0.35, handle_y, body.z / 2.0 + HANDLE_SIZE.z), METAL_COLOUR.darkened(0.2))
 
 
-static func _add_stove(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_stove(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var body: Vector3 = Vector3(size.x * 0.9, size.y, size.z * 0.85)
 	_box(root, body, Vector3(0.0, size.y / 2.0, 0.0), colour)
 	var burner_radius: float = minf(body.x, body.z) * BURNER_RADIUS_RATIO
@@ -286,7 +316,7 @@ static func _add_stove(root: Node3D, size: Vector3, colour: Color) -> void:
 	_box(root, Vector3(body.x * OVEN_WINDOW_RATIO.x, size.y * OVEN_WINDOW_RATIO.y, 0.02), Vector3(0.0, size.y * 0.4, body.z / 2.0 + 0.01), DARK_COLOUR)
 
 
-static func _add_counter(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_counter(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var body: Vector3 = Vector3(size.x, size.y - COUNTER_TOP_THICKNESS, size.z * 0.85)
 	_box(root, body, Vector3(0.0, body.y / 2.0, 0.0), WOOD_COLOUR.lightened(0.2))
 	_box(root, Vector3(size.x, COUNTER_TOP_THICKNESS, size.z), Vector3(0.0, size.y - COUNTER_TOP_THICKNESS / 2.0, 0.0), colour)
@@ -295,7 +325,7 @@ static func _add_counter(root: Node3D, size: Vector3, colour: Color) -> void:
 		_box(root, Vector3(size.x * 0.42, body.y * 0.75, 0.02), Vector3(side * size.x * 0.24, body.y / 2.0, body.z / 2.0 + 0.01), WOOD_COLOUR.lightened(0.35))
 
 
-static func _add_screen(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_screen(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var stand_height: float = size.y * SCREEN_STAND_HEIGHT_RATIO
 	_box(root, Vector3(size.x, stand_height, size.z * 0.6), Vector3(0.0, stand_height / 2.0, -size.z * 0.15), WOOD_COLOUR)
 	var panel_height: float = size.y - stand_height
@@ -304,7 +334,7 @@ static func _add_screen(root: Node3D, size: Vector3, colour: Color) -> void:
 	_box(root, Vector3(size.x * 0.9 - SCREEN_BEZEL * 2.0, panel_height - SCREEN_BEZEL * 2.0, 0.01), Vector3(0.0, stand_height + panel_height / 2.0, panel_z + SCREEN_THICKNESS / 2.0 + 0.005), SCREEN_GLOW_COLOUR)
 
 
-static func _add_bookshelf(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_bookshelf(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var depth: float = size.z * 0.6
 	var back_z: float = -size.z / 2.0 + depth / 2.0
 	_box(root, Vector3(size.x, size.y, SHELF_THICKNESS), Vector3(0.0, size.y / 2.0, back_z - depth / 2.0), colour.darkened(0.15))
@@ -322,7 +352,7 @@ static func _add_bookshelf(root: Node3D, size: Vector3, colour: Color) -> void:
 			_box(root, Vector3(book_width * 0.85, book_height, depth * 0.8), Vector3(x, shelf * gap + SHELF_THICKNESS + book_height / 2.0, back_z), BOOK_COLOURS[(book + shelf) % BOOK_COLOURS.size()])
 
 
-static func _add_game_table(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_game_table(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var radius: float = minf(size.x, size.z) / 2.0
 	_cylinder(root, radius, TABLE_TOP_THICKNESS, Vector3(0.0, size.y - TABLE_TOP_THICKNESS / 2.0, 0.0), WOOD_COLOUR)
 	_cylinder(root, TABLE_LEG_SIZE, size.y - TABLE_TOP_THICKNESS, Vector3(0.0, (size.y - TABLE_TOP_THICKNESS) / 2.0, 0.0), WOOD_COLOUR.darkened(0.2))
@@ -335,7 +365,7 @@ static func _add_game_table(root: Node3D, size: Vector3, colour: Color) -> void:
 			_box(root, Vector3(square, 0.02, square), spot, tint)
 
 
-static func _add_piano(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_piano(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var body_depth: float = size.z * 0.55
 	var body_z: float = -size.z / 2.0 + body_depth / 2.0
 	_box(root, Vector3(size.x, size.y, body_depth), Vector3(0.0, size.y / 2.0, body_z), colour)
@@ -347,83 +377,56 @@ static func _add_piano(root: Node3D, size: Vector3, colour: Color) -> void:
 		_box(root, Vector3(TABLE_LEG_SIZE, keys_y, TABLE_LEG_SIZE), Vector3(side * size.x * 0.42, keys_y / 2.0, keys_z), colour)
 
 
-static func _add_lamp(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_lamp(root: MeshParts, size: Vector3, colour: Color) -> void:
 	_cylinder(root, LAMP_BASE_RADIUS, 0.04, Vector3(0.0, 0.02, 0.0), DARK_COLOUR)
 	var shade_height: float = size.y * LAMP_SHADE_HEIGHT_RATIO
 	_cylinder(root, LAMP_POLE_RADIUS, size.y - shade_height, Vector3(0.0, (size.y - shade_height) / 2.0, 0.0), DARK_COLOUR)
-	var shade: CylinderMesh = CylinderMesh.new()
-	shade.top_radius = LAMP_SHADE_RADII.x
-	shade.bottom_radius = LAMP_SHADE_RADII.y
-	shade.height = shade_height
-	var shade_instance: MeshInstance3D = _mesh(root, shade, Vector3(0.0, size.y - shade_height / 2.0, 0.0), colour)
-	shade_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_cylinder(LAMP_SHADE_RADII.x, LAMP_SHADE_RADII.y, shade_height, Vector3(0.0, size.y - shade_height / 2.0, 0.0), colour)
 
 
-static func _add_rug(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_rug(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var radius: float = minf(size.x, size.z) / 2.0
 	_cylinder(root, radius, RUG_THICKNESS, Vector3(0.0, RUG_THICKNESS / 2.0, 0.0), colour)
 	_cylinder(root, radius * RUG_BORDER_RATIO, RUG_THICKNESS, Vector3(0.0, RUG_THICKNESS / 2.0 + 0.005, 0.0), colour.lightened(0.25))
 
 
-static func _add_plant(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_plant(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var pot_height: float = size.y * POT_HEIGHT_RATIO
 	_cylinder(root, POT_RADIUS, pot_height, Vector3(0.0, pot_height / 2.0, 0.0), POT_COLOUR)
 	var leaf_radius: float = size.y * PLANT_LEAF_RADIUS_RATIO
-	var leaves: SphereMesh = SphereMesh.new()
-	leaves.radius = leaf_radius
-	leaves.height = leaf_radius * 2.0
-	_mesh(root, leaves, Vector3(0.0, size.y - leaf_radius, 0.0), colour)
+	root.add_sphere(leaf_radius, Vector3(0.0, size.y - leaf_radius, 0.0), colour)
 
 
-static func _add_fern(root: Node3D, size: Vector3, colour: Color) -> void:
+static func _add_fern(root: MeshParts, size: Vector3, colour: Color) -> void:
 	var pot_height: float = size.y * POT_HEIGHT_RATIO * 0.7
 	_cylinder(root, POT_RADIUS, pot_height, Vector3(0.0, pot_height / 2.0, 0.0), POT_COLOUR.darkened(0.15))
 	var frond_length: float = size.y - pot_height
+	var frond_size: Vector3 = Vector3(FERN_FROND_SIZE.x, frond_length, FERN_FROND_SIZE.z)
 	for index: int in FERN_FROND_COUNT:
-		var pivot: Node3D = Node3D.new()
-		pivot.position.y = pot_height
-		pivot.rotation = Vector3(FERN_FROND_TILT, TAU * index / FERN_FROND_COUNT, 0.0)
-		root.add_child(pivot)
-		var frond_size: Vector3 = Vector3(FERN_FROND_SIZE.x, frond_length, FERN_FROND_SIZE.z)
-		_box(pivot, frond_size, Vector3(0.0, frond_length / 2.0, 0.0), colour if index % 2 == 0 else LEAF_COLOUR)
+		# Each frond leans out from the top of the pot, turned around it.
+		var lean: Basis = Basis.from_euler(Vector3(FERN_FROND_TILT, TAU * index / FERN_FROND_COUNT, 0.0))
+		var centre: Vector3 = Vector3.UP * pot_height + lean * (Vector3.UP * frond_length / 2.0)
+		root.add_box(frond_size, centre, colour if index % 2 == 0 else LEAF_COLOUR, lean)
 	_box(root, Vector3(FERN_FROND_SIZE.x, frond_length, FERN_FROND_SIZE.z), Vector3(0.0, pot_height + frond_length / 2.0, 0.0), colour)
 
 
 ## A window on a wall: glass with a white frame. [param on_west_wall]
 ## turns it to lie along z.
-static func _add_window(root: Node3D, centre: Vector3, on_west_wall: bool) -> void:
-	var holder: Node3D = Node3D.new()
-	holder.position = centre
-	if on_west_wall:
-		holder.rotation.y = PI / 2.0
-	root.add_child(holder)
+static func _add_window(root: MeshParts, centre: Vector3, on_west_wall: bool) -> void:
+	var holder: MeshParts = MeshParts.new()
 	_box(holder, Vector3(WINDOW_SIZE.x + WINDOW_FRAME_WIDTH * 2.0, WINDOW_SIZE.y + WINDOW_FRAME_WIDTH * 2.0, 0.02), Vector3.ZERO, WINDOW_FRAME_COLOUR)
 	_box(holder, Vector3(WINDOW_SIZE.x, WINDOW_SIZE.y, 0.03), Vector3(0.0, 0.0, 0.005), WINDOW_GLASS_COLOUR)
 	_box(holder, Vector3(WINDOW_FRAME_WIDTH, WINDOW_SIZE.y, 0.04), Vector3(0.0, 0.0, 0.01), WINDOW_FRAME_COLOUR)
 	_box(holder, Vector3(WINDOW_SIZE.x, WINDOW_FRAME_WIDTH, 0.04), Vector3(0.0, 0.0, 0.01), WINDOW_FRAME_COLOUR)
+	var turn: Basis = Basis(Vector3.UP, PI / 2.0) if on_west_wall else Basis()
+	root.add_parts(holder, Transform3D(turn, centre))
 
 
 # --- Primitives ---------------------------------------------------------------------
 
-static func _box(parent: Node3D, size: Vector3, centre: Vector3, colour: Color) -> MeshInstance3D:
-	var box: MeshInstance3D = PlaceholderArt.create_box(size, colour)
-	box.position = centre
-	parent.add_child(box)
-	return box
+static func _box(parts: MeshParts, size: Vector3, centre: Vector3, colour: Color) -> void:
+	parts.add_box(size, centre, colour)
 
 
-static func _cylinder(parent: Node3D, radius: float, height: float, centre: Vector3, colour: Color) -> MeshInstance3D:
-	var cylinder: CylinderMesh = CylinderMesh.new()
-	cylinder.top_radius = radius
-	cylinder.bottom_radius = radius
-	cylinder.height = height
-	return _mesh(parent, cylinder, centre, colour)
-
-
-static func _mesh(parent: Node3D, mesh: Mesh, centre: Vector3, colour: Color) -> MeshInstance3D:
-	var instance: MeshInstance3D = MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.material_override = PlaceholderArt.get_material(colour)
-	instance.position = centre
-	parent.add_child(instance)
-	return instance
+static func _cylinder(parts: MeshParts, radius: float, height: float, centre: Vector3, colour: Color) -> void:
+	parts.add_cylinder(radius, radius, height, centre, colour)

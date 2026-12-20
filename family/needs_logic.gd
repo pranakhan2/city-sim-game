@@ -2,7 +2,7 @@
 ## headlessly - see tests/test_family_needs.gd).
 ##
 ## Built from data/needs.json. Need values live in plain dictionaries
-## (need id -> float 0..100) owned by [FamilyMember]; this class only
+## (need id -> float 0..100) owned by [Resident]; this class only
 ## reads and changes them by the rules:
 ## - [method decay] lowers needs over time (per-member trait multipliers).
 ## - [method needs_to_seek] says which needs a member should go and fix,

@@ -195,21 +195,35 @@ const VEHICLE_ROOF_LIGHTEN: float = 0.25
 ## Wheel size and the segment counts used for small low-poly parts.
 const WHEEL_RADIUS: float = 0.09
 const WHEEL_WIDTH: float = 0.08
-const LOW_POLY_SEGMENTS: int = 10
-const LOW_POLY_RINGS: int = 5
+const LOW_POLY_SEGMENTS: int = MeshParts.LOW_POLY_SEGMENTS
+const LOW_POLY_RINGS: int = MeshParts.LOW_POLY_RINGS
+
+## Segment counts for the rounder town shapes (more than small parts get,
+## because they are seen close up): tree trunks and fountain basins.
+const TRUNK_SEGMENTS: int = 6
+const BASIN_SEGMENTS: int = 16
+
+## Styles too small or flat for their shadow to be worth a shadow pass
+## (see "Rendering and performance" in docs/ARCHITECTURE.md).
+const STYLES_WITHOUT_SHADOW: Array[String] = [STYLE_ROAD, STYLE_BENCH, STYLE_FLOWERS, STYLE_FOUNTAIN]
+
+## Name of the single MeshInstance3D inside every visual this class returns.
+const MESH_NODE_NAME: String = "Mesh"
 
 ## Shared materials by colour, so thousands of tiles reuse a handful of materials.
 static var _material_cache: Dictionary = {}
 
-## Merged ambient meshes by key (style + colours), shared by every actor
-## that looks the same.
+## Merged meshes (buildings, road pieces, ground, vehicles, townsfolk,
+## furniture) by a key describing their look, shared by every copy.
 static var _merged_mesh_cache: Dictionary = {}
 
 
 ## A placeholder building for [param building_id] using its colour, height,
 ## footprint and style from data/buildings.json. The returned node's origin
 ## is at the centre of the footprint, on the ground (y = 0); the front (door)
-## faces +z. Rotate the node about Y to turn it.
+## faces +z. Rotate the node about Y to turn it. It holds one MeshInstance3D
+## (named [constant MESH_NODE_NAME]) with the merged mesh from
+## [method get_building_mesh] - one draw call per building.
 static func create_building(building_id: String) -> Node3D:
 	return create_building_from_definition(GameData.get_building(building_id))
 
@@ -221,33 +235,29 @@ static func create_building(building_id: String) -> Node3D:
 static func create_building_from_definition(definition: Dictionary) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = String(definition.get("id", "Building")).to_pascal_case()
-	var colour: Color = colour_from_definition(definition)
-	var height: float = float(definition.get("height", DEFAULT_BUILDING_HEIGHT))
-	var area: Vector2 = footprint_world_size(definition)
-	match String(definition.get("style", STYLE_BLOCK)):
-		STYLE_ROAD:
-			root.add_child(_road_slab(colour))
-		STYLE_HOUSE:
-			_add_house(root, area, height, colour)
-		STYLE_SHOP:
-			_add_shop(root, area, height, colour)
-		STYLE_PARK:
-			_add_park(root, area, height, colour)
-		STYLE_PLAZA:
-			_add_plaza(root, area, height, colour)
-		STYLE_TREE:
-			_add_tree(root, Vector3.ZERO, height, colour)
-		STYLE_BENCH:
-			_add_bench(root, colour)
-		STYLE_FLOWERS:
-			_add_flower_bed(root, area, height, colour)
-		STYLE_FOUNTAIN:
-			_add_fountain(root, area, height, colour)
-		_:
-			_add_block(root, area, height, colour)
-	if is_play_building(definition):
-		_add_play_sign(root, area, height)
+	root.add_child(_merged_instance(get_building_mesh(definition), casts_shadow(definition)))
 	return root
+
+
+## The building's whole look as ONE vertex-coloured mesh (walls, roof,
+## door, windows, awning, trees, play sign...), cached per look so every
+## copy of a building shares it. Origin and facing as in
+## [method create_building]. The city draws these through MultiMeshes
+## ([TownBatch]); draw with [method get_vertex_colour_material] (already
+## set on the surface).
+static func get_building_mesh(definition: Dictionary) -> Mesh:
+	var key: String = "building|%s|%s|%s|%s|%s|%s" % [definition.get("id", ""), definition.get("style", ""),
+		definition.get("colour", ""), definition.get("height", ""), definition.get("footprint", ""), is_play_building(definition)]
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _building_parts(definition).commit()
+	return _merged_mesh_cache[key]
+
+
+## Whether a building of [param definition] should cast a shadow. Roads,
+## benches, flower beds and fountains do not: their shadows are barely
+## visible but would cost shadow-pass work on phones.
+static func casts_shadow(definition: Dictionary) -> bool:
+	return not STYLES_WITHOUT_SHADOW.has(String(definition.get("style", STYLE_BLOCK)))
 
 
 ## True if [param definition] (a data/buildings.json entry) hosts a
@@ -269,7 +279,7 @@ static func get_play_accent_colour() -> Color:
 ## data/furniture.json entry; its "style" picks the look - bed, sofa,
 ## fridge, screen, lamp, rug, plant...). Footprint cells are
 ## [param cell_size] world units. Origin at the footprint centre on the
-## floor; the front faces +z. Built by [PlaceholderFurniture].
+## floor; the front faces +z. Built by [PlaceholderFurniture] as one merged mesh.
 static func create_furniture(definition: Dictionary, cell_size: float) -> Node3D:
 	return PlaceholderFurniture.create(definition, cell_size)
 
@@ -285,30 +295,22 @@ static func create_room(cells: Vector2i, cell_size: float, wall_height: float) -
 ## [param connections], a bit mask using [constant CityGrid.ROAD_NORTH] (-z),
 ## ROAD_EAST (+x), ROAD_SOUTH (+z) and ROAD_WEST (-x). Lane markings run
 ## towards each joined neighbour (so straights, corners and junctions look
-## different) and a kerb lines every side that is not joined.
+## different) and a kerb lines every side that is not joined. One merged
+## mesh ([method get_road_mesh]); roads cast no shadow.
 static func create_road_piece(connections: int) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Road"
-	root.add_child(_road_slab(ROAD_COLOUR))
-	var marking_y: float = ROAD_HEIGHT + MARKING_THICKNESS / 2.0
-	for index: int in ROAD_SIDE_DIRECTIONS.size():
-		var direction: Vector3 = ROAD_SIDE_DIRECTIONS[index]
-		var along_x: bool = absf(direction.x) > 0.0
-		if connections & (1 << index):
-			var half_length: float = CELL_SIZE / 4.0
-			var size: Vector3 = Vector3(half_length * 2.0, MARKING_THICKNESS, MARKING_WIDTH) if along_x else Vector3(MARKING_WIDTH, MARKING_THICKNESS, half_length * 2.0)
-			var marking: MeshInstance3D = create_box(size, MARKING_COLOUR)
-			marking.position = direction * half_length + Vector3.UP * marking_y
-			root.add_child(marking)
-		else:
-			var kerb_size: Vector3 = Vector3(KERB_WIDTH, KERB_HEIGHT, CELL_SIZE) if along_x else Vector3(CELL_SIZE, KERB_HEIGHT, KERB_WIDTH)
-			var kerb: MeshInstance3D = create_box(kerb_size, KERB_COLOUR)
-			kerb.position = direction * (CELL_SIZE - KERB_WIDTH) / 2.0 + Vector3.UP * KERB_HEIGHT / 2.0
-			root.add_child(kerb)
-	var centre: MeshInstance3D = create_box(Vector3(MARKING_WIDTH, MARKING_THICKNESS, MARKING_WIDTH), MARKING_COLOUR)
-	centre.position.y = marking_y
-	root.add_child(centre)
+	root.add_child(_merged_instance(get_road_mesh(connections), false))
 	return root
+
+
+## The merged mesh of a road piece for [param connections] (see
+## [method create_road_piece]); cached, at most 16 exist.
+static func get_road_mesh(connections: int) -> Mesh:
+	var key: String = "road|%d" % connections
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _road_parts(connections).commit()
+	return _merged_mesh_cache[key]
 
 
 ## A floating "!" that always faces the camera, used to flag a building
@@ -325,6 +327,7 @@ static func create_warning_marker() -> Node3D:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return label
 
 
@@ -356,45 +359,14 @@ static func apply_ghost_look(node: Node, colour: Color) -> void:
 ## A simple person: capsule body on two short legs, sphere head with eyes
 ## on the front (+z, so turning the node shows where they face) and, if
 ## [param hair_colour] is given (alpha > 0), a hair cap. Origin at the feet.
-## [param body_colour] distinguishes family members. Child names: "Body",
-## "Head", "Hair" (optional), "LeftEye"/"RightEye", "LeftLeg"/"RightLeg".
+## [param body_colour] distinguishes family members. Move, turn, scale or
+## hide the returned node; it holds ONE MeshInstance3D (named
+## [constant MESH_NODE_NAME]) with the merged, cached mesh of
+## [method create_townsperson_mesh], so a person is one draw call.
 static func create_person(body_colour: Color, hair_colour: Color = Color(0, 0, 0, 0)) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Person"
-	for side: float in [-1.0, 1.0]:
-		var leg: MeshInstance3D = create_box(PERSON_LEG_SIZE, PERSON_LEG_COLOUR)
-		leg.name = "LeftLeg" if side < 0.0 else "RightLeg"
-		leg.position = Vector3(side * PERSON_LEG_SPACING, PERSON_LEG_SIZE.y / 2.0, 0.0)
-		root.add_child(leg)
-	var body_mesh: CapsuleMesh = CapsuleMesh.new()
-	body_mesh.radius = PERSON_RADIUS
-	body_mesh.height = PERSON_HEIGHT
-	var body: MeshInstance3D = _mesh_instance(body_mesh, body_colour)
-	body.name = "Body"
-	body.position.y = PERSON_BODY_LIFT + PERSON_HEIGHT / 2.0
-	root.add_child(body)
-	var head_mesh: SphereMesh = SphereMesh.new()
-	head_mesh.radius = PERSON_HEAD_RADIUS
-	head_mesh.height = PERSON_HEAD_RADIUS * 2.0
-	var head: MeshInstance3D = _mesh_instance(head_mesh, HEAD_COLOUR)
-	head.name = "Head"
-	head.position.y = PERSON_BODY_LIFT + PERSON_HEIGHT + PERSON_HEAD_RADIUS * 0.8
-	root.add_child(head)
-	if hair_colour.a > 0.0:
-		var hair: MeshInstance3D = _mesh_instance(head_mesh, hair_colour)
-		hair.name = "Hair"
-		hair.scale = PERSON_HAIR_SCALE
-		hair.position = head.position + Vector3(0.0, PERSON_HAIR_LIFT, -PERSON_HAIR_BACK_SHIFT)
-		root.add_child(hair)
-	var eye_mesh: SphereMesh = SphereMesh.new()
-	eye_mesh.radius = PERSON_EYE_RADIUS
-	eye_mesh.height = PERSON_EYE_RADIUS * 2.0
-	for side: float in [-1.0, 1.0]:
-		var eye: MeshInstance3D = _mesh_instance(eye_mesh, PERSON_EYE_COLOUR)
-		eye.name = "LeftEye" if side < 0.0 else "RightEye"
-		eye.position = head.position + Vector3(side * PERSON_EYE_SPACING, PERSON_EYE_LIFT, PERSON_HEAD_RADIUS * 0.92)
-		eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(eye)
+	root.add_child(_merged_instance(create_townsperson_mesh(body_colour, hair_colour), true))
 	return root
 
 
@@ -403,22 +375,27 @@ static func create_ground_tile(colour: Color = GRASS_COLOUR) -> MeshInstance3D:
 	var tile: MeshInstance3D = create_box(Vector3(CELL_SIZE, GROUND_TILE_THICKNESS, CELL_SIZE), colour)
 	tile.name = "GroundTile"
 	tile.position.y = -GROUND_TILE_THICKNESS / 2.0
+	tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return tile
 
 
 ## A checkerboard ground of [param cells] cells, centred on the origin,
-## top surface at y = 0. Children are positioned at cell centres.
+## top surface at y = 0, [constant GROUND_TILE_THICKNESS] deep at its
+## edges. One merged mesh (the checker is in its vertex colours); it
+## receives shadows but casts none.
 static func create_ground(cells: Vector2i) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Ground"
-	var origin_offset: Vector3 = Vector3(cells.x, 0, cells.y) * CELL_SIZE / 2.0
-	for x: int in cells.x:
-		for z: int in cells.y:
-			var colour: Color = GRASS_COLOUR if (x + z) % 2 == 0 else GRASS_ALT_COLOUR
-			var tile: MeshInstance3D = create_ground_tile(colour)
-			tile.position += Vector3(x + 0.5, 0, z + 0.5) * CELL_SIZE - origin_offset
-			root.add_child(tile)
+	root.add_child(_merged_instance(get_ground_mesh(cells), false))
 	return root
+
+
+## The merged checkerboard mesh of [method create_ground] (cached per size).
+static func get_ground_mesh(cells: Vector2i) -> Mesh:
+	var key: String = "ground|%s" % cells
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _ground_parts(cells).commit()
+	return _merged_mesh_cache[key]
 
 
 ## A box mesh instance of [param size] centred on its origin.
@@ -451,6 +428,16 @@ static func footprint_world_size(definition: Dictionary) -> Vector2:
 	return Vector2(float(footprint[0]), float(footprint[1])) * CELL_SIZE
 
 
+## A MeshInstance3D named [constant MESH_NODE_NAME] showing a merged
+## vertex-coloured [param mesh] (used by every create_* that merges).
+static func _merged_instance(mesh: Mesh, cast_shadows: bool) -> MeshInstance3D:
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.name = MESH_NODE_NAME
+	instance.mesh = mesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
+
+
 static func _mesh_instance(mesh: Mesh, colour: Color) -> MeshInstance3D:
 	var instance: MeshInstance3D = MeshInstance3D.new()
 	instance.mesh = mesh
@@ -458,166 +445,172 @@ static func _mesh_instance(mesh: Mesh, colour: Color) -> MeshInstance3D:
 	return instance
 
 
-# --- Building styles (all build into [param root], front facing +z) --------------
+# --- Building styles (all add to [param parts], front facing +z) -----------------
 
-static func _add_block(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
+static func _building_parts(definition: Dictionary) -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
+	var colour: Color = colour_from_definition(definition)
+	var height: float = float(definition.get("height", DEFAULT_BUILDING_HEIGHT))
+	var area: Vector2 = footprint_world_size(definition)
+	match String(definition.get("style", STYLE_BLOCK)):
+		STYLE_ROAD:
+			_add_road_slab(parts, colour)
+		STYLE_HOUSE:
+			_add_house(parts, area, height, colour)
+		STYLE_SHOP:
+			_add_shop(parts, area, height, colour)
+		STYLE_PARK:
+			_add_park(parts, area, height, colour)
+		STYLE_PLAZA:
+			_add_plaza(parts, area, height, colour)
+		STYLE_TREE:
+			_add_tree(parts, Vector3.ZERO, height, colour)
+		STYLE_BENCH:
+			_add_bench(parts, colour)
+		STYLE_FLOWERS:
+			_add_flower_bed(parts, area, height, colour)
+		STYLE_FOUNTAIN:
+			_add_fountain(parts, Vector3.ZERO, area, height, colour)
+		_:
+			_add_block(parts, area, height, colour)
+	if is_play_building(definition):
+		_add_play_sign(parts, area, height)
+	return parts
+
+
+static func _add_block(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
 	var walls: Vector2 = area * BUILDING_FOOTPRINT_FILL
-	_add_walls(root, walls, height, colour)
+	_add_walls(parts, walls, height, colour)
 	if height >= MIN_HEIGHT_FOR_ROOF:
-		var roof: MeshInstance3D = create_box(Vector3(walls.x + ROOF_OVERHANG * 2.0, ROOF_THICKNESS, walls.y + ROOF_OVERHANG * 2.0), colour.darkened(ROOF_DARKEN))
-		roof.name = "Roof"
-		roof.position.y = height + ROOF_THICKNESS / 2.0
-		root.add_child(roof)
-	_add_front_details(root, walls, height)
+		parts.add_box(Vector3(walls.x + ROOF_OVERHANG * 2.0, ROOF_THICKNESS, walls.y + ROOF_OVERHANG * 2.0),
+			Vector3(0.0, height + ROOF_THICKNESS / 2.0, 0.0), colour.darkened(ROOF_DARKEN))
+	_add_front_details(parts, walls, height)
 
 
-static func _add_house(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
+static func _add_house(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
 	var walls: Vector2 = area * BUILDING_FOOTPRINT_FILL
-	_add_walls(root, walls, height, colour)
+	_add_walls(parts, walls, height, colour)
 	# Ridge runs front-to-back so the gable faces the street, like a doll's house.
-	var prism: PrismMesh = PrismMesh.new()
-	prism.size = Vector3(walls.x + ROOF_OVERHANG * 2.0, walls.x * PITCHED_ROOF_RATIO, walls.y + ROOF_OVERHANG * 2.0)
-	var roof: MeshInstance3D = _mesh_instance(prism, ROOF_TILE_COLOUR)
-	roof.name = "Roof"
-	roof.position.y = height + prism.size.y / 2.0
-	root.add_child(roof)
-	_add_front_details(root, walls, height)
+	var roof_size: Vector3 = Vector3(walls.x + ROOF_OVERHANG * 2.0, walls.x * PITCHED_ROOF_RATIO, walls.y + ROOF_OVERHANG * 2.0)
+	parts.add_prism(roof_size, Vector3(0.0, height + roof_size.y / 2.0, 0.0), ROOF_TILE_COLOUR)
+	_add_front_details(parts, walls, height)
 
 
-static func _add_shop(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
-	_add_block(root, area, height, colour)
+static func _add_shop(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
+	_add_block(parts, area, height, colour)
 	var walls: Vector2 = area * BUILDING_FOOTPRINT_FILL
-	var awning: MeshInstance3D = create_box(Vector3(walls.x * AWNING_WIDTH_RATIO, AWNING_THICKNESS, AWNING_DEPTH), AWNING_COLOUR)
-	awning.name = "Awning"
-	awning.position = Vector3(0.0, minf(height * AWNING_HEIGHT_RATIO, height - AWNING_THICKNESS), walls.y / 2.0 + AWNING_DEPTH / 2.0)
-	awning.rotation.x = AWNING_TILT_RADIANS
-	root.add_child(awning)
-	var stripe: MeshInstance3D = create_box(Vector3(walls.x * AWNING_WIDTH_RATIO, AWNING_THICKNESS * 1.5, AWNING_STRIPE_DEPTH), colour)
-	stripe.position = awning.position + Vector3(0.0, -AWNING_STRIPE_DROP, AWNING_DEPTH / 2.0)
-	root.add_child(stripe)
+	var awning_centre: Vector3 = Vector3(0.0, minf(height * AWNING_HEIGHT_RATIO, height - AWNING_THICKNESS), walls.y / 2.0 + AWNING_DEPTH / 2.0)
+	parts.add_box(Vector3(walls.x * AWNING_WIDTH_RATIO, AWNING_THICKNESS, AWNING_DEPTH), awning_centre, AWNING_COLOUR,
+		Basis(Vector3.RIGHT, AWNING_TILT_RADIANS))
+	parts.add_box(Vector3(walls.x * AWNING_WIDTH_RATIO, AWNING_THICKNESS * 1.5, AWNING_STRIPE_DEPTH),
+		awning_centre + Vector3(0.0, -AWNING_STRIPE_DROP, AWNING_DEPTH / 2.0), colour)
 
 
-static func _add_park(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
-	var lawn: MeshInstance3D = create_box(Vector3(area.x * BUILDING_FOOTPRINT_FILL, height, area.y * BUILDING_FOOTPRINT_FILL), colour)
-	lawn.name = "Lawn"
-	lawn.position.y = height / 2.0
-	root.add_child(lawn)
-	var path: MeshInstance3D = create_box(Vector3(PARK_PATH_WIDTH, height + MARKING_THICKNESS, area.y * BUILDING_FOOTPRINT_FILL), PATH_COLOUR)
-	path.position.y = path.mesh.size.y / 2.0
-	root.add_child(path)
+static func _add_park(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
+	parts.add_box(Vector3(area.x * BUILDING_FOOTPRINT_FILL, height, area.y * BUILDING_FOOTPRINT_FILL), Vector3(0.0, height / 2.0, 0.0), colour)
+	var path_height: float = height + MARKING_THICKNESS
+	parts.add_box(Vector3(PARK_PATH_WIDTH, path_height, area.y * BUILDING_FOOTPRINT_FILL), Vector3(0.0, path_height / 2.0, 0.0), PATH_COLOUR)
 	for corner: Vector2 in PARK_TREE_SPOTS:
-		_add_tree(root, Vector3(corner.x * area.x, height, corner.y * area.y), PARK_TREE_HEIGHT, TREE_COLOUR)
+		_add_tree(parts, Vector3(corner.x * area.x, height, corner.y * area.y), PARK_TREE_HEIGHT, TREE_COLOUR)
 
 
-static func _add_plaza(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
-	var paving: MeshInstance3D = create_box(Vector3(area.x * BUILDING_FOOTPRINT_FILL, height, area.y * BUILDING_FOOTPRINT_FILL), colour)
-	paving.position.y = height / 2.0
-	root.add_child(paving)
-	var fountain: Node3D = Node3D.new()
-	fountain.position.y = height
-	_add_fountain(fountain, Vector2.ONE * CELL_SIZE, FOUNTAIN_HEIGHT, FOUNTAIN_STONE_COLOUR)
-	root.add_child(fountain)
+static func _add_plaza(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
+	parts.add_box(Vector3(area.x * BUILDING_FOOTPRINT_FILL, height, area.y * BUILDING_FOOTPRINT_FILL), Vector3(0.0, height / 2.0, 0.0), colour)
+	_add_fountain(parts, Vector3.UP * height, Vector2.ONE * CELL_SIZE, FOUNTAIN_HEIGHT, FOUNTAIN_STONE_COLOUR)
 	for corner: Vector2 in PARK_TREE_SPOTS:
-		_add_tree(root, Vector3(corner.x * area.x * PLAZA_TREE_SPREAD, height, corner.y * area.y * PLAZA_TREE_SPREAD), PARK_TREE_HEIGHT, TREE_COLOUR)
+		_add_tree(parts, Vector3(corner.x * area.x * PLAZA_TREE_SPREAD, height, corner.y * area.y * PLAZA_TREE_SPREAD), PARK_TREE_HEIGHT, TREE_COLOUR)
 
 
 ## A trunk plus round canopy standing at [param base] (canopy top at base + height).
-static func _add_tree(root: Node3D, base: Vector3, height: float, colour: Color) -> void:
-	var trunk_mesh: CylinderMesh = CylinderMesh.new()
-	trunk_mesh.top_radius = TRUNK_RADIUS
-	trunk_mesh.bottom_radius = TRUNK_RADIUS
-	trunk_mesh.height = height * TRUNK_HEIGHT_RATIO
-	var trunk: MeshInstance3D = _mesh_instance(trunk_mesh, TRUNK_COLOUR)
-	trunk.position = base + Vector3.UP * trunk_mesh.height / 2.0
-	root.add_child(trunk)
+static func _add_tree(parts: MeshParts, base: Vector3, height: float, colour: Color) -> void:
+	var trunk_height: float = height * TRUNK_HEIGHT_RATIO
+	parts.add_cylinder(TRUNK_RADIUS, TRUNK_RADIUS, trunk_height, base + Vector3.UP * trunk_height / 2.0, TRUNK_COLOUR, TRUNK_SEGMENTS)
 	var canopy_radius: float = height * CANOPY_RADIUS_RATIO
-	var canopy_mesh: SphereMesh = SphereMesh.new()
-	canopy_mesh.radius = canopy_radius
-	canopy_mesh.height = canopy_radius * 2.0
-	var canopy: MeshInstance3D = _mesh_instance(canopy_mesh, colour)
-	canopy.position = base + Vector3.UP * (height - canopy_radius)
-	root.add_child(canopy)
+	parts.add_sphere(canopy_radius, base + Vector3.UP * (height - canopy_radius), colour)
 
 
-static func _add_bench(root: Node3D, colour: Color) -> void:
-	var seat: MeshInstance3D = create_box(BENCH_SEAT_SIZE, colour)
-	seat.position.y = BENCH_SEAT_HEIGHT
-	root.add_child(seat)
-	var back: MeshInstance3D = create_box(BENCH_BACK_SIZE, colour)
+static func _add_bench(parts: MeshParts, colour: Color) -> void:
+	parts.add_box(BENCH_SEAT_SIZE, Vector3(0.0, BENCH_SEAT_HEIGHT, 0.0), colour)
 	# Back on the far (-z) side so people sit facing the front.
-	back.position = Vector3(0.0, BENCH_SEAT_HEIGHT + BENCH_BACK_SIZE.y / 2.0, -BENCH_SEAT_SIZE.z / 2.0)
-	root.add_child(back)
+	parts.add_box(BENCH_BACK_SIZE, Vector3(0.0, BENCH_SEAT_HEIGHT + BENCH_BACK_SIZE.y / 2.0, -BENCH_SEAT_SIZE.z / 2.0), colour)
 	for side: float in [-1.0, 1.0]:
-		var leg: MeshInstance3D = create_box(BENCH_LEG_SIZE, BENCH_LEG_COLOUR)
-		leg.position = Vector3(side * (BENCH_SEAT_SIZE.x / 2.0 - BENCH_LEG_SIZE.x), BENCH_LEG_SIZE.y / 2.0, 0.0)
-		root.add_child(leg)
+		parts.add_box(BENCH_LEG_SIZE, Vector3(side * (BENCH_SEAT_SIZE.x / 2.0 - BENCH_LEG_SIZE.x), BENCH_LEG_SIZE.y / 2.0, 0.0), BENCH_LEG_COLOUR)
 
 
-static func _add_flower_bed(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
-	var soil: MeshInstance3D = create_box(Vector3(area.x * FLOWER_BED_FILL, height, area.y * FLOWER_BED_FILL), colour)
-	soil.position.y = height / 2.0
-	root.add_child(soil)
+static func _add_flower_bed(parts: MeshParts, area: Vector2, height: float, colour: Color) -> void:
+	parts.add_box(Vector3(area.x * FLOWER_BED_FILL, height, area.y * FLOWER_BED_FILL), Vector3(0.0, height / 2.0, 0.0), colour)
 	for index: int in FLOWER_SPOTS.size():
-		var bloom_mesh: SphereMesh = SphereMesh.new()
-		bloom_mesh.radius = FLOWER_RADIUS
-		bloom_mesh.height = FLOWER_RADIUS * 2.0
-		var bloom: MeshInstance3D = _mesh_instance(bloom_mesh, FLOWER_COLOURS[index % FLOWER_COLOURS.size()])
-		bloom.position = Vector3(FLOWER_SPOTS[index].x * area.x, height + FLOWER_RADIUS, FLOWER_SPOTS[index].y * area.y)
-		root.add_child(bloom)
+		var spot: Vector3 = Vector3(FLOWER_SPOTS[index].x * area.x, height + FLOWER_RADIUS, FLOWER_SPOTS[index].y * area.y)
+		parts.add_sphere(FLOWER_RADIUS, spot, FLOWER_COLOURS[index % FLOWER_COLOURS.size()], MeshParts.SMALL_SEGMENTS, MeshParts.SMALL_RINGS)
 
 
-static func _add_fountain(root: Node3D, area: Vector2, height: float, colour: Color) -> void:
+## A round basin with water and a spout, standing at [param base].
+static func _add_fountain(parts: MeshParts, base: Vector3, area: Vector2, height: float, colour: Color) -> void:
 	var radius: float = minf(area.x, area.y) * FOUNTAIN_RADIUS_RATIO
-	var basin_mesh: CylinderMesh = CylinderMesh.new()
-	basin_mesh.top_radius = radius
-	basin_mesh.bottom_radius = radius
-	basin_mesh.height = height * FOUNTAIN_BASIN_RATIO
-	var basin: MeshInstance3D = _mesh_instance(basin_mesh, colour)
-	basin.position.y = basin_mesh.height / 2.0
-	root.add_child(basin)
-	var water_mesh: CylinderMesh = CylinderMesh.new()
-	water_mesh.top_radius = radius * FOUNTAIN_WATER_RATIO
-	water_mesh.bottom_radius = radius * FOUNTAIN_WATER_RATIO
-	water_mesh.height = MARKING_THICKNESS
-	var water: MeshInstance3D = _mesh_instance(water_mesh, WATER_COLOUR)
-	water.position.y = basin_mesh.height + MARKING_THICKNESS / 2.0
-	root.add_child(water)
-	var spout: MeshInstance3D = create_box(Vector3(FOUNTAIN_SPOUT_WIDTH, height, FOUNTAIN_SPOUT_WIDTH), colour)
-	spout.position.y = height / 2.0
-	root.add_child(spout)
+	var basin_height: float = height * FOUNTAIN_BASIN_RATIO
+	parts.add_cylinder(radius, radius, basin_height, base + Vector3.UP * basin_height / 2.0, colour, BASIN_SEGMENTS)
+	var water_radius: float = radius * FOUNTAIN_WATER_RATIO
+	parts.add_cylinder(water_radius, water_radius, MARKING_THICKNESS, base + Vector3.UP * (basin_height + MARKING_THICKNESS / 2.0), WATER_COLOUR, BASIN_SEGMENTS)
+	parts.add_box(Vector3(FOUNTAIN_SPOUT_WIDTH, height, FOUNTAIN_SPOUT_WIDTH), base + Vector3.UP * height / 2.0, colour)
 
 
 ## Walls box centred on the footprint.
-static func _add_walls(root: Node3D, walls: Vector2, height: float, colour: Color) -> void:
-	var box: MeshInstance3D = create_box(Vector3(walls.x, height, walls.y), colour)
-	box.name = "Walls"
-	box.position.y = height / 2.0
-	root.add_child(box)
+static func _add_walls(parts: MeshParts, walls: Vector2, height: float, colour: Color) -> void:
+	parts.add_box(Vector3(walls.x, height, walls.y), Vector3(0.0, height / 2.0, 0.0), colour)
 
 
 ## Door (centre of the front face) and a window either side when there is
 ## room, so the entrance side is obvious.
-static func _add_front_details(root: Node3D, walls: Vector2, height: float) -> void:
+static func _add_front_details(parts: MeshParts, walls: Vector2, height: float) -> void:
 	if height < DOOR_SIZE.y + DOOR_HEADROOM:
 		return
 	var front_z: float = walls.y / 2.0 + DOOR_SIZE.z / 2.0
-	var door: MeshInstance3D = create_box(DOOR_SIZE, DOOR_COLOUR)
-	door.name = "Door"
-	door.position = Vector3(0.0, DOOR_SIZE.y / 2.0, front_z)
-	root.add_child(door)
+	parts.add_box(DOOR_SIZE, Vector3(0.0, DOOR_SIZE.y / 2.0, front_z), DOOR_COLOUR)
 	if walls.x < WINDOWS_MIN_WIDTH:
 		return
 	for side: float in [-1.0, 1.0]:
-		var window: MeshInstance3D = create_box(WINDOW_SIZE, WINDOW_COLOUR)
-		window.position = Vector3(side * walls.x * WINDOW_OFFSET_RATIO, minf(height * WINDOW_HEIGHT_RATIO, height - WINDOW_SIZE.y), front_z)
-		root.add_child(window)
+		parts.add_box(WINDOW_SIZE, Vector3(side * walls.x * WINDOW_OFFSET_RATIO, minf(height * WINDOW_HEIGHT_RATIO, height - WINDOW_SIZE.y), front_z), WINDOW_COLOUR)
 
 
-static func _road_slab(colour: Color) -> MeshInstance3D:
-	var slab: MeshInstance3D = create_box(Vector3(CELL_SIZE, ROAD_HEIGHT, CELL_SIZE), colour)
-	slab.name = "Asphalt"
-	slab.position.y = ROAD_HEIGHT / 2.0
-	return slab
+static func _add_road_slab(parts: MeshParts, colour: Color) -> void:
+	parts.add_box(Vector3(CELL_SIZE, ROAD_HEIGHT, CELL_SIZE), Vector3(0.0, ROAD_HEIGHT / 2.0, 0.0), colour)
+
+
+static func _road_parts(connections: int) -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
+	_add_road_slab(parts, ROAD_COLOUR)
+	var marking_y: float = ROAD_HEIGHT + MARKING_THICKNESS / 2.0
+	for index: int in ROAD_SIDE_DIRECTIONS.size():
+		var direction: Vector3 = ROAD_SIDE_DIRECTIONS[index]
+		var along_x: bool = absf(direction.x) > 0.0
+		if connections & (1 << index):
+			var half_length: float = CELL_SIZE / 4.0
+			var size: Vector3 = Vector3(half_length * 2.0, MARKING_THICKNESS, MARKING_WIDTH) if along_x else Vector3(MARKING_WIDTH, MARKING_THICKNESS, half_length * 2.0)
+			parts.add_box(size, direction * half_length + Vector3.UP * marking_y, MARKING_COLOUR)
+		else:
+			var kerb_size: Vector3 = Vector3(KERB_WIDTH, KERB_HEIGHT, CELL_SIZE) if along_x else Vector3(CELL_SIZE, KERB_HEIGHT, KERB_WIDTH)
+			parts.add_box(kerb_size, direction * (CELL_SIZE - KERB_WIDTH) / 2.0 + Vector3.UP * KERB_HEIGHT / 2.0, KERB_COLOUR)
+	parts.add_box(Vector3(MARKING_WIDTH, MARKING_THICKNESS, MARKING_WIDTH), Vector3.UP * marking_y, MARKING_COLOUR)
+	return parts
+
+
+## Checkerboard top (one quad per cell) plus the four edge faces, so the
+## district edge still reads as a raised slab over the outskirts.
+static func _ground_parts(cells: Vector2i) -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
+	var half: Vector2 = Vector2(cells) * CELL_SIZE / 2.0
+	for x: int in cells.x:
+		for z: int in cells.y:
+			var colour: Color = GRASS_COLOUR if (x + z) % 2 == 0 else GRASS_ALT_COLOUR
+			var corner: Vector2 = Vector2(x, z) * CELL_SIZE - half
+			parts.add_flat_quad(corner, corner + Vector2.ONE * CELL_SIZE, 0.0, colour)
+	# Edge faces: paper-thin boxes along each side (their tops hide under the quads).
+	const EDGE: float = 0.001
+	var edge_y: float = -GROUND_TILE_THICKNESS / 2.0
+	for side: float in [-1.0, 1.0]:
+		parts.add_box(Vector3(half.x * 2.0, GROUND_TILE_THICKNESS, EDGE), Vector3(0.0, edge_y, side * (half.y - EDGE / 2.0)), GRASS_ALT_COLOUR)
+		parts.add_box(Vector3(EDGE, GROUND_TILE_THICKNESS, half.y * 2.0), Vector3(side * (half.x - EDGE / 2.0), edge_y, 0.0), GRASS_ALT_COLOUR)
+	return parts
 
 
 # --- Play sign (buildings that host a mini-game) --------------------------------
@@ -625,7 +618,7 @@ static func _road_slab(colour: Color) -> MeshInstance3D:
 ## Accent-coloured trim around the roof edge (reads from above when zoomed
 ## out) and a sign board with a white "play" triangle standing on the
 ## front of the roof. Sizes from data/markers.json "sign".
-static func _add_play_sign(root: Node3D, area: Vector2, height: float) -> void:
+static func _add_play_sign(parts: MeshParts, area: Vector2, height: float) -> void:
 	var settings: Dictionary = GameData.get_table(MARKERS_TABLE).get("sign", {})
 	var accent: Color = get_play_accent_colour()
 	var walls: Vector2 = area * BUILDING_FOOTPRINT_FILL
@@ -634,36 +627,23 @@ static func _add_play_sign(root: Node3D, area: Vector2, height: float) -> void:
 	var trim_width: float = _sign_value(settings, "trim_width")
 	var outer: Vector2 = walls + Vector2.ONE * ROOF_OVERHANG * 2.0
 	for side: float in [-1.0, 1.0]:
-		var front_back: MeshInstance3D = create_box(Vector3(outer.x, trim_height, trim_width), accent)
-		front_back.position = Vector3(0.0, roof_top + trim_height / 2.0, side * (outer.y - trim_width) / 2.0)
-		root.add_child(front_back)
-		var left_right: MeshInstance3D = create_box(Vector3(trim_width, trim_height, outer.y), accent)
-		left_right.position = Vector3(side * (outer.x - trim_width) / 2.0, roof_top + trim_height / 2.0, 0.0)
-		root.add_child(left_right)
+		parts.add_box(Vector3(outer.x, trim_height, trim_width), Vector3(0.0, roof_top + trim_height / 2.0, side * (outer.y - trim_width) / 2.0), accent)
+		parts.add_box(Vector3(trim_width, trim_height, outer.y), Vector3(side * (outer.x - trim_width) / 2.0, roof_top + trim_height / 2.0, 0.0), accent)
 	var board_size: Vector3 = Vector3(
 		minf(walls.x * _sign_value(settings, "board_width_ratio"), _sign_value(settings, "board_max_width")),
 		_sign_value(settings, "board_height"), _sign_value(settings, "board_depth"))
 	var post_height: float = _sign_value(settings, "post_height")
-	var board_z: float = walls.y / 2.0 - board_size.z - trim_width
-	var sign_root: Node3D = Node3D.new()
-	sign_root.name = "PlaySign"
-	sign_root.position = Vector3(0.0, roof_top, board_z)
-	root.add_child(sign_root)
+	var sign_base: Vector3 = Vector3(0.0, roof_top, walls.y / 2.0 - board_size.z - trim_width)
 	for side: float in [-1.0, 1.0]:
-		var post: MeshInstance3D = create_box(Vector3(SIGN_POST_WIDTH, post_height, SIGN_POST_WIDTH), accent.darkened(ROOF_DARKEN))
-		post.position = Vector3(side * board_size.x * 0.35, post_height / 2.0, 0.0)
-		sign_root.add_child(post)
-	var board: MeshInstance3D = create_box(board_size, accent)
-	board.name = "Board"
-	board.position.y = post_height + board_size.y / 2.0
-	sign_root.add_child(board)
+		parts.add_box(Vector3(SIGN_POST_WIDTH, post_height, SIGN_POST_WIDTH),
+			sign_base + Vector3(side * board_size.x * 0.35, post_height / 2.0, 0.0), accent.darkened(ROOF_DARKEN))
+	var board_y: float = post_height + board_size.y / 2.0
+	parts.add_box(board_size, sign_base + Vector3.UP * board_y, accent)
 	# A "play" triangle pointing right, on the street side of the board.
-	var triangle: PrismMesh = PrismMesh.new()
-	triangle.size = Vector3(SIGN_EMBLEM_SIZE, SIGN_EMBLEM_SIZE, SIGN_EMBLEM_DEPTH)
-	var emblem: MeshInstance3D = _mesh_instance(triangle, Color.from_string(String(settings.get("emblem_colour", "")), Color.WHITE))
-	emblem.rotation.z = -PI / 2.0
-	emblem.position = Vector3(SIGN_EMBLEM_SIZE * 0.1, board.position.y, board_size.z / 2.0 + SIGN_EMBLEM_DEPTH / 2.0)
-	sign_root.add_child(emblem)
+	var emblem_colour: Color = Color.from_string(String(settings.get("emblem_colour", "")), Color.WHITE)
+	parts.add_prism(Vector3(SIGN_EMBLEM_SIZE, SIGN_EMBLEM_SIZE, SIGN_EMBLEM_DEPTH),
+		sign_base + Vector3(SIGN_EMBLEM_SIZE * 0.1, board_y, board_size.z / 2.0 + SIGN_EMBLEM_DEPTH / 2.0),
+		emblem_colour, Basis(Vector3.BACK, -PI / 2.0))
 
 
 static func _sign_value(settings: Dictionary, key: String) -> float:
@@ -672,8 +652,9 @@ static func _sign_value(settings: Dictionary, key: String) -> float:
 
 # --- Ambient vehicles and townsfolk (one merged mesh each) ------------------------
 
-## One shared material that colours meshes by their vertex colours (used by
-## [method create_vehicle_mesh] and [method create_townsperson_mesh]).
+## One shared material that colours meshes by their vertex colours. Every
+## merged placeholder mesh (buildings, roads, ground, furniture, vehicles,
+## townsfolk) uses it, so the whole town shares one material.
 static func get_vertex_colour_material() -> StandardMaterial3D:
 	const KEY: String = "vertex_colour"
 	if not _material_cache.has(KEY):
@@ -692,7 +673,7 @@ static func get_vertex_colour_material() -> StandardMaterial3D:
 static func create_vehicle_mesh(style: String, body_colour: Color) -> Mesh:
 	var key: String = "vehicle_%s_%s" % [style, body_colour.to_html()]
 	if not _merged_mesh_cache.has(key):
-		_merged_mesh_cache[key] = _merge_parts(_vehicle_parts(style, body_colour))
+		_merged_mesh_cache[key] = _vehicle_parts(style, body_colour).commit()
 	return _merged_mesh_cache[key]
 
 
@@ -712,104 +693,52 @@ static func get_vehicle_length(style: String) -> float:
 static func create_townsperson_mesh(body_colour: Color, hair_colour: Color = Color(0, 0, 0, 0)) -> Mesh:
 	var key: String = "person_%s_%s" % [body_colour.to_html(), hair_colour.to_html()]
 	if not _merged_mesh_cache.has(key):
-		_merged_mesh_cache[key] = _merge_parts(_person_parts(body_colour, hair_colour))
+		_merged_mesh_cache[key] = _person_parts(body_colour, hair_colour).commit()
 	return _merged_mesh_cache[key]
 
 
-static func _vehicle_parts(style: String, body: Color) -> Array[Dictionary]:
-	var parts: Array[Dictionary] = []
+static func _vehicle_parts(style: String, body: Color) -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
 	var length: float = get_vehicle_length(style)
 	var width: float = 0.5
 	match style:
 		VEHICLE_VAN:
 			width = 0.52
-			_add_box_part(parts, Vector3(width, 0.42, length), Vector3(0.0, 0.32, 0.0), body)
-			_add_box_part(parts, Vector3(width - 0.06, 0.16, 0.04), Vector3(0.0, 0.43, length / 2.0), GLASS_COLOUR)
-			_add_box_part(parts, Vector3(width + 0.01, 0.13, length * 0.35), Vector3(0.0, 0.43, length * 0.22), GLASS_COLOUR)
-			_add_box_part(parts, Vector3(width + 0.01, 0.06, length * 0.9), Vector3(0.0, 0.24, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN))
+			parts.add_box(Vector3(width, 0.42, length), Vector3(0.0, 0.32, 0.0), body)
+			parts.add_box(Vector3(width - 0.06, 0.16, 0.04), Vector3(0.0, 0.43, length / 2.0), GLASS_COLOUR)
+			parts.add_box(Vector3(width + 0.01, 0.13, length * 0.35), Vector3(0.0, 0.43, length * 0.22), GLASS_COLOUR)
+			parts.add_box(Vector3(width + 0.01, 0.06, length * 0.9), Vector3(0.0, 0.24, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN))
 		VEHICLE_BUS:
 			width = 0.56
-			_add_box_part(parts, Vector3(width, 0.5, length), Vector3(0.0, 0.37, 0.0), body)
-			_add_box_part(parts, Vector3(width + 0.01, 0.14, length * 0.84), Vector3(0.0, 0.47, -0.03), GLASS_COLOUR)
-			_add_box_part(parts, Vector3(width - 0.06, 0.2, 0.04), Vector3(0.0, 0.45, length / 2.0), GLASS_COLOUR)
-			_add_box_part(parts, Vector3(width - 0.04, 0.04, length - 0.06), Vector3(0.0, 0.64, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN * 2.0))
+			parts.add_box(Vector3(width, 0.5, length), Vector3(0.0, 0.37, 0.0), body)
+			parts.add_box(Vector3(width + 0.01, 0.14, length * 0.84), Vector3(0.0, 0.47, -0.03), GLASS_COLOUR)
+			parts.add_box(Vector3(width - 0.06, 0.2, 0.04), Vector3(0.0, 0.45, length / 2.0), GLASS_COLOUR)
+			parts.add_box(Vector3(width - 0.04, 0.04, length - 0.06), Vector3(0.0, 0.64, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN * 2.0))
 		_:
-			_add_box_part(parts, Vector3(width, 0.2, length), Vector3(0.0, 0.18, 0.0), body)
-			_add_box_part(parts, Vector3(width - 0.06, 0.17, length * 0.5), Vector3(0.0, 0.36, -0.05), GLASS_COLOUR)
-			_add_box_part(parts, Vector3(width - 0.04, 0.04, length * 0.52), Vector3(0.0, 0.46, -0.05), body.lightened(VEHICLE_ROOF_LIGHTEN))
+			parts.add_box(Vector3(width, 0.2, length), Vector3(0.0, 0.18, 0.0), body)
+			parts.add_box(Vector3(width - 0.06, 0.17, length * 0.5), Vector3(0.0, 0.36, -0.05), GLASS_COLOUR)
+			parts.add_box(Vector3(width - 0.04, 0.04, length * 0.52), Vector3(0.0, 0.46, -0.05), body.lightened(VEHICLE_ROOF_LIGHTEN))
+	var turned: Basis = Basis(Vector3.BACK, PI / 2.0)
 	for side: float in [-1.0, 1.0]:
-		_add_box_part(parts, Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, length / 2.0 + 0.01), HEADLIGHT_COLOUR)
-		_add_box_part(parts, Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, -length / 2.0 - 0.01), TAIL_LIGHT_COLOUR)
+		parts.add_box(Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, length / 2.0 + 0.01), HEADLIGHT_COLOUR)
+		parts.add_box(Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, -length / 2.0 - 0.01), TAIL_LIGHT_COLOUR)
 		for end: float in [-1.0, 1.0]:
-			var wheel: CylinderMesh = CylinderMesh.new()
-			wheel.top_radius = WHEEL_RADIUS
-			wheel.bottom_radius = WHEEL_RADIUS
-			wheel.height = WHEEL_WIDTH
-			wheel.radial_segments = LOW_POLY_SEGMENTS
-			wheel.rings = 1
-			var turned: Basis = Basis(Vector3.BACK, PI / 2.0)
-			parts.append({"mesh": wheel, "colour": WHEEL_COLOUR,
-				"transform": Transform3D(turned, Vector3(side * (width / 2.0 - WHEEL_WIDTH / 3.0), WHEEL_RADIUS, end * length * 0.32))})
+			parts.add_cylinder(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH,
+				Vector3(side * (width / 2.0 - WHEEL_WIDTH / 3.0), WHEEL_RADIUS, end * length * 0.32), WHEEL_COLOUR, LOW_POLY_SEGMENTS, turned)
 	return parts
 
 
-static func _person_parts(body_colour: Color, hair_colour: Color) -> Array[Dictionary]:
-	var parts: Array[Dictionary] = []
+static func _person_parts(body_colour: Color, hair_colour: Color) -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
 	for side: float in [-1.0, 1.0]:
-		_add_box_part(parts, PERSON_LEG_SIZE, Vector3(side * PERSON_LEG_SPACING, PERSON_LEG_SIZE.y / 2.0, 0.0), PERSON_LEG_COLOUR)
-	var body: CapsuleMesh = CapsuleMesh.new()
-	body.radius = PERSON_RADIUS
-	body.height = PERSON_HEIGHT
-	body.radial_segments = LOW_POLY_SEGMENTS
-	body.rings = LOW_POLY_RINGS
-	parts.append({"mesh": body, "colour": body_colour, "transform": Transform3D(Basis(), Vector3.UP * (PERSON_BODY_LIFT + PERSON_HEIGHT / 2.0))})
+		parts.add_box(PERSON_LEG_SIZE, Vector3(side * PERSON_LEG_SPACING, PERSON_LEG_SIZE.y / 2.0, 0.0), PERSON_LEG_COLOUR)
+	parts.add_capsule(PERSON_RADIUS, PERSON_HEIGHT, Vector3.UP * (PERSON_BODY_LIFT + PERSON_HEIGHT / 2.0), body_colour)
 	var head_centre: Vector3 = Vector3.UP * (PERSON_BODY_LIFT + PERSON_HEIGHT + PERSON_HEAD_RADIUS * 0.8)
-	var head: SphereMesh = _low_poly_sphere(PERSON_HEAD_RADIUS)
-	parts.append({"mesh": head, "colour": HEAD_COLOUR, "transform": Transform3D(Basis(), head_centre)})
+	parts.add_sphere(PERSON_HEAD_RADIUS, head_centre, HEAD_COLOUR)
 	if hair_colour.a > 0.0:
-		parts.append({"mesh": head, "colour": hair_colour,
-			"transform": Transform3D(Basis.from_scale(PERSON_HAIR_SCALE), head_centre + Vector3(0.0, PERSON_HAIR_LIFT, -PERSON_HAIR_BACK_SHIFT))})
-	var eye: SphereMesh = _low_poly_sphere(PERSON_EYE_RADIUS)
+		parts.add_sphere(PERSON_HEAD_RADIUS, head_centre + Vector3(0.0, PERSON_HAIR_LIFT, -PERSON_HAIR_BACK_SHIFT), hair_colour,
+			LOW_POLY_SEGMENTS, LOW_POLY_RINGS, PERSON_HAIR_SCALE)
 	for side: float in [-1.0, 1.0]:
-		parts.append({"mesh": eye, "colour": PERSON_EYE_COLOUR,
-			"transform": Transform3D(Basis(), head_centre + Vector3(side * PERSON_EYE_SPACING, PERSON_EYE_LIFT, PERSON_HEAD_RADIUS * 0.92))})
+		parts.add_sphere(PERSON_EYE_RADIUS, head_centre + Vector3(side * PERSON_EYE_SPACING, PERSON_EYE_LIFT, PERSON_HEAD_RADIUS * 0.92),
+			PERSON_EYE_COLOUR, MeshParts.SMALL_SEGMENTS, MeshParts.SMALL_RINGS)
 	return parts
-
-
-static func _low_poly_sphere(radius: float) -> SphereMesh:
-	var sphere: SphereMesh = SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 2.0
-	sphere.radial_segments = LOW_POLY_SEGMENTS
-	sphere.rings = LOW_POLY_RINGS
-	return sphere
-
-
-static func _add_box_part(parts: Array[Dictionary], size: Vector3, centre: Vector3, colour: Color) -> void:
-	var box: BoxMesh = BoxMesh.new()
-	box.size = size
-	parts.append({"mesh": box, "colour": colour, "transform": Transform3D(Basis(), centre)})
-
-
-## Bakes [param parts] ({"mesh": PrimitiveMesh, "transform", "colour"})
-## into one vertex-coloured mesh, so a whole car or person is drawn in a
-## single call instead of one per part.
-static func _merge_parts(parts: Array[Dictionary]) -> ArrayMesh:
-	var tool: SurfaceTool = SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for part: Dictionary in parts:
-		var mesh: Mesh = part["mesh"]
-		var transform: Transform3D = part["transform"]
-		var normal_basis: Basis = transform.basis.inverse().transposed()
-		var arrays: Array = mesh.surface_get_arrays(0)
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-		for index: int in indices:
-			tool.set_color(part["colour"])
-			tool.set_normal((normal_basis * normals[index]).normalized())
-			tool.add_vertex(transform * vertices[index])
-	tool.index()
-	var merged: ArrayMesh = tool.commit()
-	merged.surface_set_material(0, get_vertex_colour_material())
-	return merged

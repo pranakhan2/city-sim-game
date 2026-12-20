@@ -5,6 +5,11 @@
 ## Purely a view - it never changes the map. It redraws (at most once per
 ## frame) whenever the map emits [signal CityMap.map_changed]. All meshes
 ## come from PlaceholderArt so real art can be swapped in there.
+##
+## Batched for phones and the web: the ground is one mesh, and buildings
+## and roads are drawn by a [TownBatch] (one MultiMesh per look per chunk),
+## so neither draw calls nor redraw time grow with every building placed.
+## There are no per-building nodes; taps pick with CityMap's boxes.
 class_name CityView
 extends Node3D
 
@@ -24,8 +29,12 @@ const WARNING_MARKER_GAP: float = 0.5
 const ROOF_ALLOWANCE: float = 0.6
 
 var _city_map: CityMap
-var _buildings_root: Node3D
+var _batch: TownBatch
+var _markers_root: Node3D
 var _redraw_queued: bool = false
+
+## Building origin -> its warning marker, kept between redraws.
+var _warning_markers: Dictionary = {}
 
 ## Origin of a building not to draw (it is being moved and the ghost shows it).
 var _hidden_origin: Vector2i = CityGrid.NO_CELL
@@ -36,21 +45,22 @@ var _hidden_origin: Vector2i = CityGrid.NO_CELL
 func setup(city_map: CityMap) -> void:
 	_city_map = city_map
 	_build_ground()
-	_buildings_root = Node3D.new()
-	_buildings_root.name = "Buildings"
-	add_child(_buildings_root)
+	_batch = TownBatch.new()
+	_batch.name = "Buildings"
+	add_child(_batch)
+	_markers_root = Node3D.new()
+	_markers_root.name = "WarningMarkers"
+	add_child(_markers_root)
 	_city_map.map_changed.connect(_queue_redraw)
 	redraw()
 
 
-## Rebuilds every building visual now (normally done automatically).
+## Brings every building visual up to date now (normally done
+## automatically, deferred, after a map change).
 func redraw() -> void:
 	_redraw_queued = false
-	for child: Node in _buildings_root.get_children():
-		child.queue_free()
-	for building: Dictionary in _city_map.get_buildings():
-		if building["cell"] != _hidden_origin:
-			_buildings_root.add_child(_create_visual(building))
+	_batch.rebuild(_city_map.get_grid(), _hidden_origin)
+	_update_warning_markers()
 
 
 ## Hides the building whose origin is [param origin] (while it is being
@@ -74,27 +84,35 @@ func _build_ground() -> void:
 	var outskirts_size: Vector3 = Vector3(outskirts_cells.x * PlaceholderArt.CELL_SIZE, PlaceholderArt.GROUND_TILE_THICKNESS, outskirts_cells.y * PlaceholderArt.CELL_SIZE)
 	var outskirts: MeshInstance3D = PlaceholderArt.create_box(outskirts_size, OUTSKIRTS_COLOUR)
 	outskirts.name = "Outskirts"
+	outskirts.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	outskirts.position.y = -PlaceholderArt.GROUND_TILE_THICKNESS / 2.0 - OUTSKIRTS_DROP
 	add_child(outskirts)
 
 
-func _create_visual(building: Dictionary) -> Node3D:
-	var cell: Vector2i = building["cell"]
-	if _city_map.get_grid().is_road_building(building["id"]):
-		var road: Node3D = PlaceholderArt.create_road_piece(_city_map.get_grid().get_road_neighbour_mask(cell))
-		road.position = _city_map.cell_to_world(cell)
-		return road
-	var visual: Node3D = PlaceholderArt.create_building(building["id"])
-	visual.position = _city_map.get_building_world_centre(building)
-	visual.rotation.y = building_rotation_radians(building["rotation"])
-	# Play buildings show "no road" on their floating badge instead
-	# ([MinigameMarkers]), so there is never a "!" on top of a badge.
-	if not _city_map.is_connected_to_road(building) and not PlaceholderArt.is_play_building(_city_map.get_definition(building)):
-		var marker: Node3D = PlaceholderArt.create_warning_marker()
-		var height: float = float(_city_map.get_definition(building).get("height", PlaceholderArt.DEFAULT_BUILDING_HEIGHT))
-		marker.position.y = height + ROOF_ALLOWANCE + WARNING_MARKER_GAP
-		visual.add_child(marker)
-	return visual
+## A "!" over each building that needs a road but has none. Play
+## buildings show "no road" on their floating badge instead
+## ([MinigameMarkers]), so there is never a "!" on top of a badge.
+func _update_warning_markers() -> void:
+	var wanted: Dictionary = {}
+	for building: Dictionary in _city_map.get_buildings():
+		if _needs_warning(building):
+			var height: float = float(_city_map.get_definition(building).get("height", PlaceholderArt.DEFAULT_BUILDING_HEIGHT))
+			wanted[building["cell"]] = _city_map.get_building_world_centre(building) + Vector3.UP * (height + ROOF_ALLOWANCE + WARNING_MARKER_GAP)
+	for origin: Vector2i in _warning_markers.keys():
+		if not wanted.has(origin):
+			_warning_markers[origin].queue_free()
+			_warning_markers.erase(origin)
+	for origin: Vector2i in wanted:
+		if not _warning_markers.has(origin):
+			_warning_markers[origin] = PlaceholderArt.create_warning_marker()
+			_markers_root.add_child(_warning_markers[origin])
+		_warning_markers[origin].position = wanted[origin]
+
+
+func _needs_warning(building: Dictionary) -> bool:
+	if building["cell"] == _hidden_origin or _city_map.get_grid().is_road_building(building["id"]):
+		return false
+	return not _city_map.is_connected_to_road(building) and not PlaceholderArt.is_play_building(_city_map.get_definition(building))
 
 
 ## Y rotation (radians) of a building visual for [param rotation] quarter

@@ -1,6 +1,8 @@
-## Panel listing the whole family: overall happiness and, per member,
-## their mood and lowest need. Opened from the HUD's family indicator;
-## tapping a member's row opens their member card.
+## Panel listing the whole household (1 to 6 residents): overall
+## happiness and, per resident, their life stage, mood and lowest need.
+## Opened from the HUD's happiness indicator; tapping a resident's row
+## opens their member card. Buttons lead on to the People panel, the
+## family tree and "Grow the family" (adoption / a baby).
 ##
 ## Display only: [FamilyController] fills it ([method show_family]) and
 ## reacts to [signal member_chosen]. Bottom of the screen, same layer as
@@ -12,6 +14,12 @@ extends CanvasLayer
 signal member_chosen(member_id: String)
 ## The panel was closed.
 signal closed
+## "People" was pressed.
+signal people_pressed
+## "Family tree" was pressed.
+signal tree_pressed
+## "Grow the family" was pressed.
+signal child_pressed
 
 ## Same layer as the building info card and member card.
 const PANEL_LAYER: int = 11
@@ -24,6 +32,9 @@ const MAX_WIDTH: float = 760.0
 const DOT_SIZE: Vector2 = Vector2(28, 28)
 
 const CLOSE_TEXT: String = "Close"
+const PEOPLE_TEXT: String = "People"
+const TREE_TEXT: String = "Family tree"
+const CHILD_TEXT: String = "Grow the family"
 ## "Ada - Content - lowest: Hunger 41"
 const ROW_FORMAT: String = "%s  -  %s  -  lowest: %s %d"
 
@@ -54,9 +65,14 @@ func _ready() -> void:
 	column.add_child(_summary)
 	_rows = VBoxContainer.new()
 	column.add_child(_rows)
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_END
+	var buttons: HFlowContainer = HFlowContainer.new()
+	buttons.alignment = FlowContainer.ALIGNMENT_END
 	column.add_child(buttons)
+	for entry: Array in [[PEOPLE_TEXT, people_pressed], [TREE_TEXT, tree_pressed], [CHILD_TEXT, child_pressed]]:
+		var button: Button = Button.new()
+		button.text = String(entry[0])
+		button.pressed.connect((entry[1] as Signal).emit)
+		buttons.add_child(button)
 	var close_button: Button = Button.new()
 	close_button.text = CLOSE_TEXT
 	close_button.pressed.connect(close)
@@ -66,7 +82,7 @@ func _ready() -> void:
 
 ## Shows (or refreshes) the panel. [param summary] is e.g.
 ## "Happiness 78% - Content". Each entry of [param members] is
-## {"id", "name", "colour": Color, "mood", "lowest_need_name", "lowest_value"}.
+## {"id", "name" (e.g. "Maya, 34"), "colour": Color, "mood", "lowest_need_name", "lowest_value"}.
 func show_family(title: String, summary: String, members: Array[Dictionary]) -> void:
 	_title.text = title
 	_summary.text = summary
@@ -76,7 +92,7 @@ func show_family(title: String, summary: String, members: Array[Dictionary]) -> 
 	for member: Dictionary in members:
 		_rows.add_child(_member_row(member))
 	var screen: Vector2 = _panel.get_viewport().get_visible_rect().size
-	_panel.custom_minimum_size.x = clampf(screen.x - SCREEN_MARGIN * 2.0, MIN_WIDTH, MAX_WIDTH)
+	_panel.custom_minimum_size.x = clampf(screen.x - SCREEN_MARGIN * 2.0, minf(MIN_WIDTH, screen.x - SCREEN_MARGIN * 2.0), MAX_WIDTH)
 	if not visible: AudioManager.play("panel_open")
 	show()
 

@@ -1,5 +1,5 @@
 ## One-line summary of the saved game for the main menu's Continue button,
-## e.g. "Pebblebrook family · Level 3 · 82% happy" (static helper).
+## e.g. "Okafor household · Level 3 · 82% happy" (static helper).
 ##
 ## Reads only GameState (already loaded from the save by SaveManager at
 ## startup) and the data tables; it never changes anything. Happiness uses
@@ -10,7 +10,7 @@ class_name SaveSummary
 extends RefCounted
 
 ## Pieces of the summary and the separator between them.
-const FAMILY_TEXT: String = "%s family"
+const FAMILY_TEXT: String = "%s household"
 const LEVEL_TEXT: String = "Level %d"
 const HAPPINESS_TEXT: String = "%d%% happy"
 const SEPARATOR: String = "  ·  "
@@ -19,7 +19,7 @@ const SEPARATOR: String = "  ·  "
 ## The summary line for the current GameState.
 static func describe() -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	var surname: String = String(GameData.get_table("family").get("surname", ""))
+	var surname: String = String(GameState.get_system_data(Household.SYSTEM_KEY).get("surname", "")) if not GameState.family.is_empty() else ""
 	if not surname.is_empty():
 		parts.append(FAMILY_TEXT % surname)
 	parts.append(LEVEL_TEXT % GameState.city_level)

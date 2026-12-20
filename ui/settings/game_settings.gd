@@ -3,7 +3,8 @@
 ##
 ## Kept apart from SaveManager's save on purpose: resetting the save never
 ## resets someone's camera preferences. It holds camera options, the
-## music / sound-effect volumes (applied by AudioManager) and the debug
+## music / sound-effect volumes (applied by AudioManager), the household's
+## "Pause aging" choice and the debug
 ## mode's preferences (owned by DebugMode).
 ##
 ## Usage: [code]GameSettings.apply_to_camera(camera_rig)[/code] in any scene
@@ -31,6 +32,12 @@ const KEY_MUSIC_VOLUME: String = "music_volume"
 const KEY_SFX_VOLUME: String = "sfx_volume"
 const DEFAULT_MUSIC_VOLUME: float = 0.6
 const DEFAULT_SFX_VOLUME: float = 0.8
+
+## Household section: "Pause aging" stops residents growing older (for
+## players who don't want anyone to pass away).
+const SECTION_FAMILY: String = "family"
+const KEY_PAUSE_AGING: String = "pause_aging"
+const DEFAULT_PAUSE_AGING: bool = false
 
 ## Debug-mode section (see core/debug/debug_mode.gd). Keys are owned by
 ## DebugMode; values are read and written through the two helpers below.
@@ -80,6 +87,16 @@ static func get_sfx_volume() -> float:
 ## Saves the sound-effects volume (clamped to 0..1).
 static func set_sfx_volume(value: float) -> void:
 	_store(SECTION_AUDIO, KEY_SFX_VOLUME, clampf(value, 0.0, 1.0))
+
+
+## True when residents should not age (Settings > Pause aging).
+static func is_aging_paused() -> bool:
+	return bool(_load().get_value(SECTION_FAMILY, KEY_PAUSE_AGING, DEFAULT_PAUSE_AGING))
+
+
+## Saves the Pause aging choice.
+static func set_aging_paused(paused: bool) -> void:
+	_store(SECTION_FAMILY, KEY_PAUSE_AGING, paused)
 
 
 ## Copies the camera preferences onto [param camera_rig].

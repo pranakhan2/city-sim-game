@@ -1,39 +1,128 @@
 {
-	"_comment": "The starting family that moves into a brand-new city. surname: shown in the family panel. members: id (unique, saved), name, colour (body), hair_colour, scale (1.0 = adult height; children are smaller), trait (id in 'traits'), start_needs (need id -> 0-100 starting value; missing needs start at default_start_need). traits: a little personality each. decay_multipliers scale how fast a need drops for that member (1.0 = normal, 1.3 = 30% faster).",
-	"surname": "Pebblebrook",
-	"default_start_need": 75,
-	"members": [
-		{
-			"id": "ada",
-			"name": "Ada",
-			"colour": "#d9534f",
-			"hair_colour": "#5a3522",
-			"scale": 1.0,
-			"trait": "foodie",
-			"start_needs": { "hunger": 62, "energy": 85, "fun": 78, "social": 80, "comfort": 88 }
-		},
-		{
-			"id": "rowan",
-			"name": "Rowan",
-			"colour": "#3f7cc4",
-			"hair_colour": "#2b2b2b",
-			"scale": 1.05,
-			"trait": "homebody",
-			"start_needs": { "hunger": 80, "energy": 70, "fun": 66, "social": 84, "comfort": 72 }
-		},
-		{
-			"id": "pip",
-			"name": "Pip",
-			"colour": "#f0ad4e",
-			"hair_colour": "#c8732a",
-			"scale": 0.75,
-			"trait": "chatterbox",
-			"start_needs": { "hunger": 76, "energy": 90, "fun": 64, "social": 61, "comfort": 85 }
-		}
+	"_comment": "The household layer: residents, how they are generated, life stages, relationships, children, neighbours and succession (read by family/*.gd). Everything a player meets is randomly generated from these lists. household: cap = most residents living at home; start_needs = random range for a newcomer's needs; start_adult_progress = how far into adulthood a newcomer is (0..1). genders: id, name, weight (share of newly generated people), pronouns (they/them/their/theirs/themself as that person's words, plural = true for 'they' so verbs agree: 'they are'). names: first names by gender (non-binary people, and anyone with any_name_chance, pick from 'any'), surnames. attraction: whom each generated person is attracted to, rolled per gender independently: same_gender_chance for their own gender, other_gender_chance for each other binary gender, non_binary_chance for non-binary people (for a non-binary person their own gender uses same_gender_chance). Nobody ends up with an empty set (one gender is picked by weight). Two people can date only if each is attracted to the other's gender (checked both ways); otherwise they stay friends. appearance: body and hair colour palettes for generated people; elder_hair_colour is blended in by elder_hair_blend once someone is an elder. traits: personality; decay_multipliers scale how fast a need drops (1.0 = normal). life_stages: in order; minutes = minutes of PLAY (city or home open, never while closed or in a mini-game) a stage lasts; years = the age shown at the start and end of the stage; scale = character size; walk_speed = walking speed multiplier. The last stage ends with a gentle passing.",
+	"household": {
+		"cap": 6,
+		"start_needs": [68, 88],
+		"start_adult_progress": [0.04, 0.16],
+		"newcomer_reward": {}
+	},
+	"genders": [
+		{ "id": "woman", "name": "Woman", "weight": 45, "pronouns": { "they": "she", "them": "her", "their": "her", "theirs": "hers", "themself": "herself", "plural": false } },
+		{ "id": "man", "name": "Man", "weight": 45, "pronouns": { "they": "he", "them": "him", "their": "his", "theirs": "his", "themself": "himself", "plural": false } },
+		{ "id": "non_binary", "name": "Non-binary", "weight": 10, "pronouns": { "they": "they", "them": "them", "their": "their", "theirs": "theirs", "themself": "themself", "plural": true } }
 	],
+	"names": {
+		"any_name_chance": 0.25,
+		"first_names": {
+			"woman": ["Maya", "Ines", "Priya", "Nadia", "Elsie", "Tamsin", "Ayo", "Leila", "Freya", "Mei", "Rosa", "Hana", "Imogen", "Zara", "Odette", "Talia", "Wren", "Amara", "Clio", "Beatrix"],
+			"man": ["Tomas", "Kofi", "Arjun", "Felix", "Mateo", "Ewan", "Hiro", "Idris", "Luca", "Omar", "Rafe", "Soren", "Bastian", "Dev", "Niall", "Yusuf", "Caspian", "Joaquin", "Ezra", "Hugo"],
+			"any": ["Jo", "Sam", "Alex", "Robin", "Kit", "Sasha", "Ash", "Jules", "Ari", "Rumi", "Sky", "Noor", "Rio", "Morgan", "Remy", "Indigo", "Fen", "Lumi", "Quinn", "Tove"]
+		},
+		"surnames": ["Okafor", "Lindqvist", "Marlowe", "Nakamura", "Bellweather", "Castellano", "Adeyemi", "Thornbury", "Kowalczyk", "Haddad", "Fairbrook", "Moreau", "Ishikawa", "Penhallow", "Delacroix", "Mbeki", "Ashgrove", "Varga", "Quillon", "Rasmussen", "Oyelaran", "Brightwater", "Petrov", "Saltmarsh"]
+	},
+	"attraction": {
+		"same_gender_chance": 0.4,
+		"other_gender_chance": 0.72,
+		"non_binary_chance": 0.5
+	},
+	"appearance": {
+		"body_colours": ["#d9534f", "#3f7cc4", "#f0ad4e", "#5cb85c", "#9b59b6", "#e67e22", "#1abc9c", "#e84393", "#2e86de", "#c0a040", "#16a085", "#d35400"],
+		"hair_colours": ["#5a3522", "#2b2b2b", "#c8732a", "#e2c27a", "#8a3b2a", "#3b2a1e", "#b5651d", "#6b4c9a", "#d98ca3", "#1f2f4f"],
+		"elder_hair_colour": "#d9d9de",
+		"elder_hair_blend": 0.8
+	},
 	"traits": {
 		"foodie": { "name": "Foodie", "description": "Always thinking about the next bite.", "decay_multipliers": { "hunger": 1.3 } },
 		"homebody": { "name": "Homebody", "description": "Loves a cosy chair, tires out quickly.", "decay_multipliers": { "comfort": 1.3, "energy": 1.15, "social": 0.8 } },
-		"chatterbox": { "name": "Chatterbox", "description": "Has to tell everyone everything.", "decay_multipliers": { "social": 1.35, "energy": 0.8 } }
+		"chatterbox": { "name": "Chatterbox", "description": "Has to tell everyone everything.", "decay_multipliers": { "social": 1.35, "energy": 0.8 } },
+		"bookworm": { "name": "Bookworm", "description": "Happiest with a good story and a quiet corner.", "decay_multipliers": { "fun": 1.2, "social": 0.85 } },
+		"go_getter": { "name": "Go-getter", "description": "Up early, always on the move.", "decay_multipliers": { "energy": 1.25, "hunger": 1.1, "comfort": 0.85 } },
+		"daydreamer": { "name": "Daydreamer", "description": "Drifts off into big ideas, needs lots of fun.", "decay_multipliers": { "fun": 1.3, "energy": 0.85 } }
+	},
+	"life_stages": [
+		{ "id": "child", "name": "Child", "minutes": 45, "years": [3, 12], "scale": 0.68, "walk_speed": 1.0 },
+		{ "id": "teen", "name": "Teen", "minutes": 45, "years": [13, 19], "scale": 0.86, "walk_speed": 1.05 },
+		{ "id": "adult", "name": "Adult", "minutes": 300, "years": [20, 64], "scale": 1.0, "walk_speed": 1.0 },
+		{ "id": "elder", "name": "Elder", "minutes": 120, "years": [65, 96], "scale": 0.96, "walk_speed": 0.72 }
+	],
+	"adult_stages": ["adult", "elder"],
+	"relationships": {
+		"_comment": "Stages in order. points = relationship points needed to finish the stage. auto = the next stage follows on its own when points are full; otherwise the player takes the step with the 'action' button once points are full AND every 'requires' entry is met (keys: happiness = the acting resident's happiness %, home_comfort = average home comfort rating 0..1, social_places = road-connected places where neighbours gather, spare_bed = a free sleeping place for one more resident, household_space = below the household cap). romantic = the next stage needs mutual attraction and both people free of another partner. Points: every gain is multiplied by the life-quality multiplier (see 'growth'). shared_points_per_minute: while the two are at the same place. meet_points: given on meeting. interactions: player choices on a neighbour's card; done_text = the toast afterwards; cost is spent through Economy; restores = needs given to the acting resident; min_stage = earliest stage it is offered; cooldown_seconds = play seconds between uses for that pair.",
+		"stages": [
+			{ "id": "stranger", "name": "Not met yet", "points": 0, "next": "acquaintance", "auto": true },
+			{ "id": "acquaintance", "name": "Acquaintance", "points": 40, "next": "friend", "auto": true },
+			{ "id": "friend", "name": "Friend", "points": 140, "next": "dating", "romantic": true, "action": "Ask {other_name} on a date", "requires": { "happiness": 55 } },
+			{ "id": "dating", "name": "Dating", "points": 180, "next": "partner", "romantic": true, "action": "Ask {other_name} to be partners", "requires": { "happiness": 60, "social_places": 2 } },
+			{ "id": "partner", "name": "Partners", "points": 200, "next": "living_together", "romantic": true, "action": "Invite {other_name} to move in", "requires": { "home_comfort": 0.35, "spare_bed": true, "household_space": true } },
+			{ "id": "living_together", "name": "Living together", "points": 220, "next": "married", "romantic": true, "action": "Propose to {other_name}", "requires": { "happiness": 65 } },
+			{ "id": "married", "name": "Married", "points": 0 }
+		],
+		"friend_stage": "friend",
+		"partner_stage": "partner",
+		"living_together_stage": "living_together",
+		"married_stage": "married",
+		"meet_points": 6,
+		"shared_points_per_minute": 8,
+		"interactions": [
+			{ "id": "chat", "done_text": "{name} and {other_name} had a lovely chat", "name": "Chat", "points": 8, "cooldown_seconds": 40, "cost": {}, "min_stage": "acquaintance", "restores": { "social": 8 } },
+			{ "id": "gift", "done_text": "{name} gave {other_name} a little gift", "name": "Gift", "points": 16, "cooldown_seconds": 90, "cost": { "supplies": 3 }, "min_stage": "acquaintance", "restores": { "social": 4, "fun": 4 } },
+			{ "id": "hang_out", "done_text": "{name} and {other_name} hung out together", "name": "Hang out", "points": 14, "cooldown_seconds": 75, "cost": { "coins": 15 }, "min_stage": "friend", "restores": { "fun": 10, "social": 6 } },
+			{ "id": "date", "done_text": "{name} and {other_name} had a wonderful date", "name": "Date", "points": 24, "cooldown_seconds": 110, "cost": { "supplies": 5 }, "min_stage": "dating", "restores": { "fun": 10, "social": 12 } }
+		]
+	},
+	"growth": {
+		"_comment": "Life-quality multiplier for relationship points: min_multiplier + (max_multiplier - min_multiplier) x (happiness_weight x H + comfort_weight x C + amenities_weight x A), where H = how far the acting resident's happiness is from happiness_low to happiness_high (0..1), C = average home comfort rating (0..1), A = road-connected social places / amenities_full (capped at 1). Improving their life is the path to romance.",
+		"min_multiplier": 0.5,
+		"max_multiplier": 1.6,
+		"happiness_low": 40,
+		"happiness_high": 85,
+		"happiness_weight": 0.45,
+		"comfort_weight": 0.3,
+		"amenities_weight": 0.25,
+		"amenities_full": 4
+	},
+	"children": {
+		"_comment": "Growing the family. Anyone can adopt: a single adult or any couple. A couple living together (or married) may instead welcome a baby (not modelled biologically: any couple can choose either). requires: as relationship stage gates; single_parent_requires: extra for a single adult (friends = how many friends or closer they have to lean on). cost: spent through Economy (supplies for the first months of care). adopt_teen_chance: chance an adopted child is already a teen. A new child starts at the start of its stage. care_cost: supplies per child care action (care_actions in needs.json also work).",
+		"requires": { "home_comfort": 0.35, "happiness": 60, "spare_bed": true, "household_space": true },
+		"single_parent_requires": { "friends": 1 },
+		"couple_stage": "living_together",
+		"cost": { "supplies": 20 },
+		"adopt_teen_chance": 0.25,
+		"start_stage": "child"
+	},
+	"sleeping_places": { "single_bed": 1, "double_bed": 2, "bunk_bed": 2 },
+	"neighbours": {
+		"_comment": "Meetable neighbours: persistent named people living in town (generic townsfolk stay untappable background). Count = base_count + per_social_place x road-connected social places, at most max (a little more if needed to give every single adult resident min_compatible possible partners). They walk between the social places listed (building ids), staying stay_seconds at each, and wear a small name tag. elder_chance: share generated as elders. Neighbours do not age while they live elsewhere; once they move in they age with the household.",
+		"base_count": 3,
+		"per_social_place": 1,
+		"max": 7,
+		"min_compatible": 2,
+		"elder_chance": 0.15,
+		"stay_seconds": [30, 70],
+		"walk_speed": 1.35,
+		"social_places": ["cafe", "park", "community_hall", "market", "library", "fountain", "town_square", "cinema", "grocer", "bench"],
+		"hello_wait_seconds": 30
+	},
+	"wedding": {
+		"_comment": "Building ids where a wedding is held, best first (the first one standing and connected to a road). With none, it happens at home.",
+		"venues": ["community_hall", "town_square", "park", "fountain", "cafe"]
+	},
+	"keepsake_item": "keepsake_frame",
+	"menu_strollers": [
+		{ "colour": "#d9534f", "hair_colour": "#5a3522", "scale": 1.0 },
+		{ "colour": "#3f7cc4", "hair_colour": "#2b2b2b", "scale": 1.05 },
+		{ "colour": "#f0ad4e", "hair_colour": "#c8732a", "scale": 0.75 }
+	],
+	"legacy": {
+		"_comment": "Saves from before residents (save version 1) had the fixed starting family. Their members are converted with these details; unknown ids become adults with a random gender and attraction. couples: pairs and the stage they are at; parents: child id -> parent ids. Members with a scale below child_scale_below become children.",
+		"surname": "Pebblebrook",
+		"child_scale_below": 0.9,
+		"members": {
+			"ada": { "gender": "woman", "attraction": ["man", "woman"] },
+			"rowan": { "gender": "man", "attraction": ["woman"] },
+			"pip": { "gender": "non_binary", "attraction": ["woman", "man", "non_binary"] }
+		},
+		"couples": [["ada", "rowan", "married"]],
+		"parents": { "pip": ["ada", "rowan"] }
 	}
 }

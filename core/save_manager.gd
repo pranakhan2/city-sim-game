@@ -12,7 +12,10 @@
 extends Node
 
 ## Current save format version. Bump when the saved shape changes incompatibly.
-const SAVE_VERSION: int = 1
+## History: 1 = first release; 2 = residents (family entries gained life
+## stages, gender, attraction... and the "household" system section was
+## added - see family/household_migration.gd).
+const SAVE_VERSION: int = 2
 
 ## Default save location.
 const DEFAULT_SAVE_PATH: String = "user://save.json"
@@ -120,10 +123,10 @@ func _migrate(payload: Dictionary) -> Dictionary:
 	var version: int = int(payload.get("version", 0))
 	if version > SAVE_VERSION:
 		push_warning("SaveManager: save is from a newer version (%d); loading what we understand." % version)
-	# Example for the future:
-	# if version < 2:
-	#     payload["state"]["new_field"] = default_value
-	#     version = 2
+	if version < 2 and payload.get("state") is Dictionary:
+		# The fixed starting family becomes a household of residents.
+		payload["state"] = HouseholdMigration.migrate_state(payload["state"], GameData.get_table(Resident.FAMILY_TABLE))
+		version = 2
 	payload["version"] = SAVE_VERSION
 	return payload
 

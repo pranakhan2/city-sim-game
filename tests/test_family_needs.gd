@@ -91,12 +91,12 @@ func test_daily_cap_limits_family_xp() -> void:
 	assert_eq(_logic.cap_to_daily_allowance(3, 12), 0, "already over")
 
 
-func test_member_round_trips_through_save_dict() -> void:
-	var table: Dictionary = {"default_start_need": 50, "traits": {"foodie": {"name": "Foodie", "decay_multipliers": {"hunger": 1.5}}}}
-	var member: FamilyMember = FamilyMember.from_dict({"id": "x", "name": "Xan", "trait": "foodie", "start_needs": {"hunger": 30}}, _logic, table)
-	assert_eq(member.needs, {"hunger": 30.0, "fun": 50.0}, "missing needs use the default")
+func test_resident_round_trips_through_save_dict() -> void:
+	var table: Dictionary = {"traits": {"foodie": {"name": "Foodie", "decay_multipliers": {"hunger": 1.5}}}}
+	var member: Resident = Resident.from_dict({"id": "x", "name": "Xan", "trait": "foodie", "needs": {"hunger": 30}}, _logic, table)
+	assert_eq(member.needs, {"hunger": 30.0, "fun": Resident.DEFAULT_START_NEED}, "missing needs use the default")
 	assert_eq(member.decay_multipliers, {"hunger": 1.5}, "trait looked up")
 	member.needs["fun"] = 12.5
-	var copy: FamilyMember = FamilyMember.from_dict(JSON.parse_string(JSON.stringify(member.to_dict())), _logic, table)
+	var copy: Resident = Resident.from_dict(JSON.parse_string(JSON.stringify(member.to_dict())), _logic, table)
 	assert_eq(copy.needs["fun"], 12.5, "needs survive JSON")
 	assert_eq(copy.display_name, "Xan", "name survives")

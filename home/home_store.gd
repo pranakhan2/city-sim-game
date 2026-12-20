@@ -78,7 +78,8 @@ static func get_categories() -> Array[Dictionary]:
 static func get_catalogue(category: String) -> Array[Dictionary]:
 	var items: Array[Dictionary] = []
 	for item: Variant in GameData.get_table(FURNITURE_TABLE).get("items", []):
-		if item is Dictionary and String(item.get("category", "")) == category:
+		# Items with "catalogue": false (the keepsake) are given, never bought.
+		if item is Dictionary and String(item.get("category", "")) == category and bool(item.get("catalogue", true)):
 			items.append(item)
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.get("unlock_level", 1)) < int(b.get("unlock_level", 1)))
@@ -143,3 +144,41 @@ static func save_layout(layout: HomeLayout) -> void:
 ## visit, need id -> points (same shape as a building's "serves").
 static func get_home_serves() -> Dictionary:
 	return create_comfort().compute_serves(load_layout().get_item_ids())
+
+
+## Average comfort rating of the home, 0..1: every need's rating (what the
+## house restores / its cap) averaged. The household rules use it ("raise
+## home comfort to Cosy").
+static func get_comfort_score() -> float:
+	var comfort: HomeComfort = create_comfort()
+	var ids: Array[String] = load_layout().get_item_ids()
+	if comfort.need_ids.is_empty():
+		return 0.0
+	var total: float = 0.0
+	for need: String in comfort.need_ids:
+		total += comfort.get_rating(need, comfort.compute_need(ids, need))
+	return total / float(comfort.need_ids.size())
+
+
+## The comfort rating labels from data/home.json ([{"min", "name"}]).
+static func get_comfort_labels() -> Array:
+	return Dictionary(get_home_table().get("comfort", {})).get("rating_labels", [])
+
+
+## Furniture ids placed at home now.
+static func get_item_ids() -> Array[String]:
+	return load_layout().get_item_ids()
+
+
+## Places [param item_id] on the first free floor cell (a gift such as the
+## keepsake). Returns false when the room has no space for it.
+static func give_item(item_id: String) -> bool:
+	var layout: HomeLayout = load_layout()
+	for y: int in layout.size.y:
+		for x: int in layout.size.x:
+			var cell: Vector2i = Vector2i(x, y)
+			if layout.check_placement(item_id, cell, 0).ok:
+				layout.add(item_id, cell, 0)
+				save_layout(layout)
+				return true
+	return false

@@ -1,6 +1,8 @@
-## Card shown when the player taps a family member: name, trait, mood,
-## what they are doing, five need bars, and actions (Follow, Send to...,
-## Care actions bought with supplies).
+## Card shown when the player taps a household resident: name, pronouns,
+## trait, life stage and age (with a bar through the stage), mood, what
+## they are doing, and two tabs - Needs (five need bars, Care actions
+## bought with supplies, Follow, Send to...) and Life (relationships and
+## family ties, People, Grow the family, Move to their own place).
 ##
 ## Display only: [FamilyController] fills it in and reacts to its signals.
 ## It has a second, slim "send" mode with just a prompt and Cancel, used
@@ -20,6 +22,12 @@ signal care_pressed(action_id: String)
 signal send_cancelled
 ## The card was closed (Close button or [method close]).
 signal closed
+## "People" on the Life tab was pressed.
+signal people_pressed
+## "Grow the family" on the Life tab was pressed.
+signal child_pressed
+## "Move to their own place" on the Life tab was pressed (second tap confirms).
+signal move_out_pressed
 
 ## Same layer as the building info card.
 const CARD_LAYER: int = 11
@@ -47,6 +55,14 @@ const SEND_TEXT: String = "Send to..."
 const CLOSE_TEXT: String = "Close"
 const CANCEL_TEXT: String = "Cancel"
 const CARE_CAPTION: String = "Care:"
+const NEEDS_TAB_TEXT: String = "Needs"
+const LIFE_TAB_TEXT: String = "Life"
+const PEOPLE_TEXT: String = "People"
+const CHILD_TEXT: String = "Grow the family"
+const MOVE_OUT_TEXT: String = "Move to own place"
+const MOVE_OUT_CONFIRM_TEXT: String = "Tap again to move out"
+## Thin bar showing how far through their life stage they are.
+const AGE_BAR_HEIGHT: float = 10.0
 
 ## Gap between the care actions and Follow / Send to.
 const ACTION_GROUP_GAP: float = 16.0
@@ -62,6 +78,16 @@ var _mood: Label
 var _trait: Label
 var _activity: Label
 var _need_grid: GridContainer
+var _life_label: Label
+var _age_bar: ProgressBar
+var _needs_box: VBoxContainer
+var _life_box: VBoxContainer
+var _life_lines: Label
+var _needs_tab: Button
+var _life_tab: Button
+var _child_button: Button
+var _move_out_button: Button
+var _people_button: Button
 var _follow_button: Button
 var _send_button: Button
 var _care_flow: HFlowContainer
@@ -161,6 +187,35 @@ func update_status(mood: String, activity: String, needs: Dictionary, low_thresh
 		(fill["style"] as StyleBoxFlat).bg_color = LOW_NEED_COLOUR if value < low_threshold else fill["colour"]
 
 
+## Shows the life line ("Adult, 34 - she/her") and the bar through the
+## stage ([param progress] 0..1).
+func set_life(text: String, progress: float) -> void:
+	_life_label.text = text
+	_age_bar.value = progress
+
+
+## Fills the Life tab: [param lines] (relationships and family ties),
+## whether "Grow the family" and "Move to own place" are offered, and
+## whether "People" is (grown-ups only).
+func set_life_details(lines: PackedStringArray, show_child: bool, show_move_out: bool, show_people: bool) -> void:
+	_life_lines.text = "\n".join(lines)
+	_child_button.visible = show_child
+	_move_out_button.visible = show_move_out
+	_people_button.visible = show_people
+	if not show_move_out:
+		_move_out_button.text = MOVE_OUT_TEXT
+
+
+## True while the Life tab is showing.
+func is_life_tab_open() -> bool:
+	return _life_box.visible
+
+
+## Shows the Needs tab ([param life] false) or the Life tab.
+func show_tab(life: bool) -> void:
+	_show_tab(life)
+
+
 ## Switches the Follow button's label.
 func set_following(following: bool) -> void:
 	_follow_button.text = STOP_FOLLOW_TEXT if following else FOLLOW_TEXT
@@ -231,16 +286,94 @@ func _build() -> void:
 	_build_header(_details)
 	_trait = _wrapping_label(_details)
 	_trait.theme_type_variation = &"Caption"
+	_build_life_line(_details)
 	_activity = _wrapping_label(_details)
+	_build_tabs(_details)
+	_needs_box = VBoxContainer.new()
+	_details.add_child(_needs_box)
 	_need_grid = GridContainer.new()
 	_need_grid.add_theme_constant_override("h_separation", 12)
 	_need_grid.add_theme_constant_override("v_separation", 6)
-	_details.add_child(_need_grid)
+	_needs_box.add_child(_need_grid)
 	# One flowing row: care actions, then Follow / Send to. Fits on one line
 	# in landscape and wraps in portrait.
 	_care_flow = HFlowContainer.new()
-	_details.add_child(_care_flow)
+	_needs_box.add_child(_care_flow)
+	_build_life_box(_details)
 	_build_send_row(column)
+	_show_tab(false)
+
+
+func _build_life_line(parent: Control) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	parent.add_child(row)
+	_life_label = Label.new()
+	_life_label.theme_type_variation = &"Caption"
+	row.add_child(_life_label)
+	_age_bar = ProgressBar.new()
+	_age_bar.max_value = 1.0
+	_age_bar.step = 0.0
+	_age_bar.show_percentage = false
+	_age_bar.custom_minimum_size = Vector2(140.0, AGE_BAR_HEIGHT)
+	_age_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_age_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_age_bar)
+
+
+func _build_tabs(parent: Control) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	parent.add_child(row)
+	var group: ButtonGroup = ButtonGroup.new()
+	_needs_tab = Button.new()
+	_needs_tab.text = NEEDS_TAB_TEXT
+	_needs_tab.toggle_mode = true
+	_needs_tab.button_group = group
+	_needs_tab.pressed.connect(_show_tab.bind(false))
+	row.add_child(_needs_tab)
+	_life_tab = Button.new()
+	_life_tab.text = LIFE_TAB_TEXT
+	_life_tab.toggle_mode = true
+	_life_tab.button_group = group
+	_life_tab.pressed.connect(_show_tab.bind(true))
+	row.add_child(_life_tab)
+
+
+func _build_life_box(parent: Control) -> void:
+	_life_box = VBoxContainer.new()
+	parent.add_child(_life_box)
+	_life_lines = _wrapping_label(_life_box)
+	var buttons: HFlowContainer = HFlowContainer.new()
+	_life_box.add_child(buttons)
+	_people_button = Button.new()
+	_people_button.text = PEOPLE_TEXT
+	_people_button.theme_type_variation = &"AccentButton"
+	_people_button.pressed.connect(people_pressed.emit)
+	buttons.add_child(_people_button)
+	_child_button = Button.new()
+	_child_button.text = CHILD_TEXT
+	_child_button.pressed.connect(child_pressed.emit)
+	buttons.add_child(_child_button)
+	_move_out_button = Button.new()
+	_move_out_button.text = MOVE_OUT_TEXT
+	_move_out_button.pressed.connect(_on_move_out_pressed)
+	buttons.add_child(_move_out_button)
+
+
+## A big change, so it asks for a second tap.
+func _on_move_out_pressed() -> void:
+	if _move_out_button.text == MOVE_OUT_CONFIRM_TEXT:
+		_move_out_button.text = MOVE_OUT_TEXT
+		move_out_pressed.emit()
+	else:
+		_move_out_button.text = MOVE_OUT_CONFIRM_TEXT
+
+
+func _show_tab(life: bool) -> void:
+	_needs_box.visible = not life
+	_life_box.visible = life
+	_needs_tab.set_pressed_no_signal(not life)
+	_life_tab.set_pressed_no_signal(life)
+	_move_out_button.text = MOVE_OUT_TEXT
 
 
 func _build_header(parent: Control) -> void:
@@ -306,6 +439,7 @@ func _fit_to_screen() -> void:
 	_panel.custom_minimum_size.x = width
 	_trait.custom_minimum_size.x = width * 0.8
 	_activity.custom_minimum_size.x = width * 0.8
+	_life_lines.custom_minimum_size.x = width * 0.8
 	_send_label.custom_minimum_size.x = width * 0.6
 
 

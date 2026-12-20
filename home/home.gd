@@ -7,8 +7,10 @@
 ## [method SceneRouter.go_to_city]. City state and the family's needs are
 ## saved before leaving the city and are only read here (plus care
 ## actions, which write the family back through GameState), so the round
-## trip keeps everything. Needs do not fall indoors, like in mini-games:
-## only the open city runs the clock.
+## trip keeps everything. Needs do not fall indoors, like in mini-games;
+## residents do keep growing older here ([HouseholdLife], unless Settings
+## > Pause aging), but nobody passes away indoors - farewells happen in
+## the city.
 ##
 ## Node layout (built here; CameraRig and Hud come from home.tscn):
 ## - [HomeRoomView] ("Room")       room shell, furniture, members at home
@@ -63,6 +65,10 @@ const ACTIVITY_HOME: String = "Pottering about at home"
 const CARE_OK: String = "%s enjoyed a %s"
 const CARE_TOO_DEAR: String = "Not enough supplies - play a mini-game to earn more"
 const NOBODY_HOME: String = "Nobody is home right now - they're out in town."
+const GREW_UP_TOAST: String = "{name} is a %s now!"
+
+## Seconds between writing the household's ages to GameState.
+const SAVE_INTERVAL_SECONDS: float = 15.0
 
 @onready var _sun: DirectionalLight3D = $Sun
 @onready var _camera_rig: CameraRig = $CameraRig
@@ -81,8 +87,10 @@ var _toast: Toast
 var _hint: OnboardingHint
 var _decorate_button: Button
 
-## Every family member (care writes them all back), and who is at home.
-var _members: Array[FamilyMember] = []
+## The household (care and ageing write it back), and who is at home.
+var _life: HouseholdLife
+var _members: Array[Resident] = []
+var _save_timer: float = 0.0
 var _present_ids: PackedStringArray = []
 ## Member id -> furniture record they stand by ({} if none).
 var _member_spots: Dictionary = {}
@@ -105,7 +113,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	_sun.rotation_degrees = SUN_ROTATION_DEGREES
 	_logic = NeedsLogic.from_game_data()
-	_family_table = GameData.get_table(FamilyMember.FAMILY_TABLE)
+	_family_table = GameData.get_table(Resident.FAMILY_TABLE)
 	_comfort = HomeStore.create_comfort()
 	_load_layout()
 	_load_members()
@@ -140,15 +148,14 @@ func _load_layout() -> void:
 
 
 func _load_members() -> void:
-	_members.clear()
-	for entry: Dictionary in GameState.family:
-		_members.append(FamilyMember.from_dict(entry, _logic, _family_table))
+	_life = HouseholdLife.new(Household.from_game_state(_logic), _logic, _family_table, HomeStore.get_comfort_labels())
+	_members = _life.household.members
 	var context: Dictionary = SceneRouter.scene_context
 	_present_ids.clear()
 	if context.has(CONTEXT_PRESENT):
 		_present_ids = PackedStringArray(context[CONTEXT_PRESENT])
 	else:
-		for member: FamilyMember in _members:
+		for member: Resident in _members:
 			_present_ids.append(member.id)
 
 
@@ -251,6 +258,7 @@ func _on_decorate_mode_changed(active: bool) -> void:
 
 func _on_back_pressed() -> void:
 	_decorator.close()
+	_save_household()
 	SaveManager.save_game()
 	SceneRouter.go_to_city()
 
@@ -290,7 +298,7 @@ func _place_members() -> void:
 	var entries: Array[Dictionary] = []
 	var taken: Array[Vector2i] = []
 	_member_spots.clear()
-	for member: FamilyMember in _members:
+	for member: Resident in _members:
 		if not _present_ids.has(member.id):
 			continue
 		var item: Dictionary = _best_item_for(_logic.lowest_need(member.needs))
@@ -307,7 +315,8 @@ func _place_members() -> void:
 		var facing: Vector3 = Vector3.BACK
 		if not item.is_empty():
 			facing = _view.get_item_world_centre(item) - _view.cell_to_world(cell)
-		entries.append({"member": member, "cell": cell, "facing": facing})
+		entries.append({"member": member, "cell": cell, "facing": facing,
+			"scale": _life.stages.get_scale(member.stage), "hair": _life.stages.get_display_hair(member)})
 	_view.show_members(entries)
 
 
@@ -324,12 +333,12 @@ func _best_item_for(need: String) -> Dictionary:
 
 
 func _open_member_card(member_id: String) -> void:
-	var member: FamilyMember = _get_member(member_id)
+	var member: Resident = _get_member(member_id)
 	if member == null:
 		return
 	_card_member_id = member_id
 	_card.show_member(
-		CARD_TITLE % [member.display_name, String(_family_table.get("surname", ""))],
+		CARD_TITLE % [member.first_name, member.surname],
 		CARD_TRAIT % [member.trait_name, member.trait_description],
 		member.colour)
 	_card.set_city_actions_visible(false)
@@ -337,9 +346,12 @@ func _open_member_card(member_id: String) -> void:
 
 
 func _refresh_card() -> void:
-	var member: FamilyMember = _get_member(_card_member_id)
+	var member: Resident = _get_member(_card_member_id)
 	if member == null:
 		return
+	var presenter: HouseholdPresenter = HouseholdPresenter.new(_life, _logic)
+	_card.set_life(presenter.life_line(member), member.stage_progress)
+	_card.set_life_details(presenter.life_details(member), false, false, false)
 	var spot: Dictionary = _member_spots.get(member.id, {})
 	var activity: String = ACTIVITY_HOME
 	if not spot.is_empty():
@@ -350,7 +362,7 @@ func _refresh_card() -> void:
 ## A care action bought from the member card (same rules as in the city:
 ## costs supplies, restores needs, never gives xp).
 func _care(action_id: String) -> void:
-	var member: FamilyMember = _get_member(_card_member_id)
+	var member: Resident = _get_member(_card_member_id)
 	var action: Dictionary = _logic.get_care_action(action_id)
 	if member == null or action.is_empty():
 		return
@@ -359,24 +371,50 @@ func _care(action_id: String) -> void:
 		return
 	_logic.restore(member.needs, action.get("restores", {}))
 	AudioManager.play("need_restored")
-	var saved: Array[Dictionary] = []
-	for each: FamilyMember in _members:
-		saved.append(each.to_dict())
-	GameState.set_family(saved)
-	_toast.show_message(CARE_OK % [member.display_name, String(action.get("name", action_id))])
+	_save_household()
+	_toast.show_message(CARE_OK % [member.first_name, String(action.get("name", action_id))])
 	_refresh_card()
 
 
-func _get_member(member_id: String) -> FamilyMember:
-	for member: FamilyMember in _members:
-		if member.id == member_id:
-			return member
-	return null
+func _get_member(member_id: String) -> Resident:
+	return _life.household.get_member(member_id)
+
+
+## Writes the household (needs, ages) back to GameState.
+func _save_household() -> void:
+	_save_timer = 0.0
+	_life.household.save_to_game_state()
+
+
+## Residents grow older indoors too, but never reach the end of their
+## life here (allow_passing false): a grown-up moment refreshes the room.
+func _age_household(delta: float) -> void:
+	var rate: float = 0.0 if GameSettings.is_aging_paused() else DebugCheats.aging_speed()
+	var grew_up: bool = false
+	for event: Dictionary in _life.advance_time(delta, rate, false):
+		if String(event.get("type", "")) == HouseholdLife.EVENT_GREW_UP:
+			var member: Resident = _get_member(String(event["resident_id"]))
+			if member != null:
+				grew_up = true
+				_toast.show_message(member.fill_text(GREW_UP_TOAST % _life.stages.get_stage_name(member.stage).to_lower()))
+	if grew_up:
+		AudioManager.play("need_restored")
+		_place_members()
+		_save_household()
+	_save_timer += delta
+	if _save_timer >= SAVE_INTERVAL_SECONDS:
+		_save_household()
+
+
+func _exit_tree() -> void:
+	if _life != null:
+		_save_household()
 
 
 # --- Keeping things visible above bottom panels ----------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_age_household(delta)
 	_comfort_panel.set_top(_hud.get_bottom_edge())
 	_frame_room_beside_panels()
 	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
