@@ -1,18 +1,20 @@
 ## Cosmetic townsfolk strolling round the city (part of [AmbientLife]).
 ##
 ## A townsperson steps out of a building (or is already out and about
-## when the city opens), walks along the pavement edge of the roads
-## ([method RoadLanes.sidewalk_waypoints]) to somewhere nice - lingering
-## by a bench, park, fountain or flower bed, or window-shopping at a door
-## - a few times, then goes into a shop or home and is gone.
+## when the city opens), walks along the pavement ([Walkways], crossing
+## only at zebras and waiting at the kerb for cars) to somewhere nice -
+## lingering by a bench, park, fountain or flower bed, or window-shopping
+## at a door - a few times, then goes into a shop or home and is gone.
 ##
 ## They are deliberately not the family: smaller, muted clothes, hair
 ## colours the family doesn't use (data/ambient.json), no bubbles, and not
 ## tappable - nothing in the city picks them. Each is one merged mesh and
 ## all of them move in one loop ([method step]); no physics, no scripts
-## per person. Routes come from [method CityMap.find_path] once per leg.
-## On a map change anyone whose way or destination vanished picks a new
-## one from where they stand (or fades away if they are off the roads).
+## per person. Where to go is decided on the road network
+## ([method CityMap.find_path]); the walk itself is a [WalkRoute] from
+## [method CityMap.get_walkways], once per leg. On a map change everyone
+## out walking re-plans from where they stand (their place vanished: a new
+## one; stranded off the roads: they fade away).
 class_name PedestrianCrowd
 extends Node3D
 
@@ -53,7 +55,7 @@ const BOB_STEPS_PER_SECOND: float = 3.5
 const TURN_SMOOTHING: float = 10.0
 
 ## Fallbacks when data/ambient.json "pedestrians" lacks a value.
-const DEFAULTS: Dictionary = {"walk_speed": 1.1, "sidewalk_offset": 0.8, "sidewalk_jitter": 0.06, "scale": 1.0}
+const DEFAULTS: Dictionary = {"walk_speed": 1.1, "sidewalk_jitter": 0.05, "scale": 1.0}
 const DEFAULT_PAUSE_SECONDS: Array = [3.0, 7.0]
 const DEFAULT_WINDOW_SECONDS: Array = [1.0, 2.5]
 const DEFAULT_STOPS: Array = [1, 3]
@@ -63,10 +65,10 @@ class Walker:
 	extends RefCounted
 	## The visible person.
 	var node: MeshInstance3D
-	## World points still to walk through, and the road cell each one
-	## relies on (CityGrid.NO_CELL for door / standing points).
-	var points: Array[Vector3] = []
-	var point_cells: Array[Vector2i] = []
+	## The walk under way (null while not walking).
+	var route: WalkRoute
+	## Road cell a wander ends at (CityGrid.NO_CELL otherwise).
+	var wander_cell: Vector2i = CityGrid.NO_CELL
 	## Where this walk ends and what happens there.
 	var destination: Dictionary = {}
 	var goal: Goal = Goal.WANDER
@@ -77,9 +79,9 @@ class Walker:
 	var timer: float = 0.0
 	## Places still to visit before going in somewhere.
 	var stops_left: int = 0
-	## Which kerb (+1 right, -1 left) and how far from the centre line.
-	var side: float = 1.0
-	var kerb_offset: float = 0.8
+	## How much further out from the road than the walk line this person
+	## keeps (so a crowd doesn't walk in single file).
+	var lateral: float = 0.0
 	var speed: float = 1.0
 	var position: Vector3
 	var yaw: float = 0.0
@@ -90,6 +92,7 @@ var _settings: Dictionary = {}
 var _rng: RandomNumberGenerator
 var _cast_shadows: bool = false
 var _lanes: RoadLanes
+var _walkways: Walkways
 var _walkers: Array[Walker] = []
 var _body_colours: Array[Color] = []
 var _hair_colours: Array[Color] = []
@@ -111,15 +114,19 @@ func setup(city_map: CityMap, settings: Dictionary, rng: RandomNumberGenerator, 
 		_hair_colours.append(Color.from_string(String(hex), Color(0, 0, 0, 0)))
 
 
-## Takes the current road network (after any map change) and re-plans
-## anyone whose way or destination is gone.
-func set_lanes(lanes: RoadLanes) -> void:
+## Takes the current road network and pavements (after any map change):
+## everyone out walking re-plans from where they stand (crossings may have
+## moved), a new place if theirs is gone.
+func set_lanes(lanes: RoadLanes, walkways: Walkways) -> void:
 	_lanes = lanes
+	_walkways = walkways
 	_rebuild_places()
 	for walker: Walker in _walkers:
-		if walker.activity == Activity.LEAVING:
+		if walker.activity == Activity.LEAVING or walker.activity == Activity.PAUSED:
+			if walker.activity == Activity.PAUSED and not _is_destination_standing(walker):
+				_replan_from_here(walker)
 			continue
-		if not _is_plan_still_valid(walker):
+		if not _is_destination_standing(walker) or not _replan_same_goal(walker):
 			_replan_from_here(walker)
 
 
@@ -188,19 +195,19 @@ func step(delta: float) -> void:
 # --- Walking -------------------------------------------------------------------------
 
 func _walk(walker: Walker, delta: float) -> void:
-	if walker.points.is_empty():
+	if walker.route == null or walker.route.is_finished():
 		_arrive(walker)
 		return
-	var target: Vector3 = walker.points[0]
-	var to_target: Vector3 = target - walker.position
-	var step_length: float = walker.speed * delta
-	if to_target.length() <= maxf(step_length, ARRIVE_DISTANCE):
-		walker.position = target
-		walker.points.remove_at(0)
-		walker.point_cells.remove_at(0)
-	else:
-		walker.position += to_target.normalized() * step_length
-		walker.facing = to_target.normalized()
+	var before: Vector3 = walker.position
+	walker.position = walker.route.advance(walker.position, walker.speed * delta, delta, _walkways, Engine.get_process_frames())
+	var moved: Vector3 = walker.position - before
+	if moved.length() > 0.0001:
+		walker.facing = moved.normalized()
+	elif walker.route.waiting:
+		# Waiting at the kerb: look across the road.
+		var across: Vector3 = walker.route.get_target() - walker.position
+		if across.length() > 0.01:
+			walker.facing = across.normalized()
 
 
 func _arrive(walker: Walker) -> void:
@@ -238,8 +245,8 @@ func _start_leaving(walker: Walker) -> void:
 
 # --- Planning ------------------------------------------------------------------------
 
-## Picks the next place to walk to from road [param start] and fills in
-## the waypoints. The last leg (no stops left) always goes into a building.
+## Picks the next place to walk to from road [param start] (reachable by
+## road) and plans the pavement walk there from where the walker stands. The last leg (no stops left) always goes into a building.
 func _plan_leg(walker: Walker, start: Vector2i) -> bool:
 	var final_leg: bool = walker.stops_left <= 0
 	var candidates: Array[Dictionary] = []
@@ -253,13 +260,17 @@ func _plan_leg(walker: Walker, start: Vector2i) -> bool:
 		if place == walker.destination:
 			continue
 		var entrance: Vector2i = _city_map.get_building_entrance_cell(place)
-		var route: Array[Vector2i] = _city_map.find_path(start, entrance)
-		if route.is_empty():
+		if _city_map.find_path(start, entrance).is_empty():
+			continue
+		var goal: Goal = _goal_for(place, final_leg)
+		var route: WalkRoute = _walkways.route_to_point(walker.position, _stand_point(place, entrance, goal), walker.lateral)
+		if not route.is_valid():
+			_count_fallback()
 			continue
 		walker.destination = place
-		walker.goal = _goal_for(place, final_leg)
-		_set_route(walker, route)
-		_append_stand_point(walker, place, entrance)
+		walker.goal = goal
+		walker.wander_cell = CityGrid.NO_CELL
+		walker.route = route
 		return true
 	return _plan_wander(walker, start)
 
@@ -277,9 +288,14 @@ func _plan_wander(walker: Walker, start: Vector2i) -> bool:
 			break
 		cell = options[_rng.randi_range(0, options.size() - 1)]
 		route.append(cell)
+	var walk: WalkRoute = _walkways.route_to_cell(walker.position, cell, walker.lateral)
+	if not walk.is_valid():
+		_count_fallback()
+		return false
 	walker.destination = {}
 	walker.goal = Goal.WANDER
-	_set_route(walker, route)
+	walker.wander_cell = cell
+	walker.route = walk
 	return true
 
 
@@ -289,42 +305,51 @@ func _goal_for(place: Dictionary, final_leg: bool) -> Goal:
 	return Goal.ENTER if final_leg else Goal.WINDOW_SHOP
 
 
-## Pavement waypoints along [param route] (replacing any left).
-func _set_route(walker: Walker, route: Array[Vector2i]) -> void:
-	walker.points.clear()
-	walker.point_cells.clear()
-	var waypoints: Dictionary = RoadLanes.sidewalk_waypoints(route, walker.kerb_offset, walker.side)
-	var cells: Array[Vector2i] = waypoints["cells"]
-	var offsets: Array[Vector2] = waypoints["offsets"]
-	for index: int in cells.size():
-		walker.points.append(_city_map.cell_to_world(cells[index]) + Vector3(offsets[index].x, 0.0, offsets[index].y))
-		walker.point_cells.append(cells[index])
-
-
-## The last step off the road: to the door to go in, or to the edge of
-## the place to linger / look in the window.
-func _append_stand_point(walker: Walker, place: Dictionary, entrance: Vector2i) -> void:
+## Where the walk to [param place] ends: its door to go in, or the
+## pavement in front of it to linger / look in the window.
+func _stand_point(place: Dictionary, entrance: Vector2i, goal: Goal) -> Vector3:
 	var towards: Vector3 = Vector3.ZERO
 	for offset: Vector2i in CityGrid.NEIGHBOUR_OFFSETS:
 		if _city_map.get_building_at(entrance + offset) == place:
 			towards = Vector3(offset.x, 0.0, offset.y)
 			break
 	var stand: Vector3 = _city_map.cell_to_world(entrance) + towards * PlaceholderArt.CELL_SIZE / 2.0 * STAND_REACH
-	if walker.goal == Goal.ENTER:
+	if goal == Goal.ENTER:
 		var door: Vector3 = _city_map.get_building_door_world(place)
 		if door.distance_to(_city_map.cell_to_world(entrance)) <= PlaceholderArt.CELL_SIZE * 0.75:
 			stand = door
-	walker.points.append(stand)
-	walker.point_cells.append(CityGrid.NO_CELL)
+	return stand
 
 
-func _is_plan_still_valid(walker: Walker) -> bool:
-	for cell: Vector2i in walker.point_cells:
-		if cell != CityGrid.NO_CELL and not _lanes.is_road(cell):
-			return false
+## True if the walker's place (if any) is still where it was.
+func _is_destination_standing(walker: Walker) -> bool:
 	if walker.destination.is_empty():
-		return true
+		return walker.wander_cell == CityGrid.NO_CELL or _lanes.is_road(walker.wander_cell)
 	return _city_map.get_building_at(walker.destination["cell"]) == walker.destination
+
+
+## After a map change: the same place, on the new pavements. False if
+## there is no way there any more.
+func _replan_same_goal(walker: Walker) -> bool:
+	var route: WalkRoute
+	if walker.destination.is_empty():
+		if walker.wander_cell == CityGrid.NO_CELL:
+			return false
+		route = _walkways.route_to_cell(walker.position, walker.wander_cell, walker.lateral)
+	else:
+		var entrance: Vector2i = _city_map.get_building_entrance_cell(walker.destination)
+		var here: Vector2i = _nearest_road(walker.position)
+		if entrance == CityGrid.NO_CELL or here == CityGrid.NO_CELL or _city_map.find_path(here, entrance).is_empty():
+			return false
+		route = _walkways.route_to_point(walker.position, _stand_point(walker.destination, entrance, walker.goal), walker.lateral)
+	if not route.is_valid():
+		return false
+	walker.route = route
+	return true
+
+
+func _count_fallback() -> void:
+	Walkways.stats["fallback_routes"] = int(Walkways.stats["fallback_routes"]) + 1
 
 
 ## After a map change broke the plan: walk on from the nearest road, or
@@ -366,9 +391,7 @@ func _new_walker() -> Walker:
 	var walker: Walker = Walker.new()
 	var stops: Array = _settings.get("stops_per_outing", DEFAULT_STOPS)
 	walker.stops_left = _rng.randi_range(int(stops[0]), int(stops[1]))
-	walker.side = 1.0 if _rng.randf() < 0.5 else -1.0
-	var jitter: float = _value("sidewalk_jitter")
-	walker.kerb_offset = _value("sidewalk_offset") + _rng.randf_range(-jitter, jitter)
+	walker.lateral = _rng.randf_range(0.0, _value("sidewalk_jitter"))
 	walker.speed = _value("walk_speed") * (1.0 + _rng.randf_range(-SPEED_VARIATION, SPEED_VARIATION))
 	walker.clock = _rng.randf() * 10.0
 	return walker
@@ -379,12 +402,9 @@ func _place_at_door(walker: Walker) -> bool:
 	var home: Dictionary = _enter_places[_rng.randi_range(0, _enter_places.size() - 1)]
 	var entrance: Vector2i = _city_map.get_building_entrance_cell(home)
 	walker.destination = home
+	walker.position = _stand_point(home, entrance, Goal.ENTER)
 	if not _plan_leg(walker, entrance):
 		return false
-	var door: Vector3 = _city_map.get_building_door_world(home)
-	if door.distance_to(_city_map.cell_to_world(entrance)) > PlaceholderArt.CELL_SIZE * 0.75:
-		door = walker.points[0]
-	walker.position = door
 	walker.activity = Activity.APPEARING
 	walker.timer = FADE_SECONDS
 	return true
@@ -394,10 +414,8 @@ func _place_at_door(walker: Walker) -> bool:
 func _place_on_road(walker: Walker) -> bool:
 	var cells: Array[Vector2i] = _lanes.get_cells()
 	var start: Vector2i = cells[_rng.randi_range(0, cells.size() - 1)]
-	if not _plan_leg(walker, start):
-		return false
-	walker.position = walker.points[0]
-	return true
+	walker.position = _walkways.get_corner_point(start, _rng.randi_range(0, RoadLanes.DIRECTION_COUNT - 1))
+	return _plan_leg(walker, start)
 
 
 func _create_node() -> MeshInstance3D:

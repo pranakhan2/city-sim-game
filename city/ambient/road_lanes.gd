@@ -11,8 +11,9 @@
 ##   and left on a wide one, and U-turns in a loop. Paths are small
 ##   polylines in cell-local coordinates (cell centre = origin), cached per
 ##   (entry, exit) pair, so cars only interpolate at runtime.
-## - Where people walk ([method sidewalk_waypoints]): along one pavement
-##   edge of the road, turning round the corners.
+## - Where a car pulling into / out of a building or the end of a dead end
+##   stops / starts: at the kerb ([method kerb_lane_path]), never over the
+##   pavement. (People walk on the pavement: see [Walkways].)
 ##
 ## Directions are indices into [constant CityGrid.NEIGHBOUR_OFFSETS]:
 ## 0 = north (-z), 1 = east (+x), 2 = south (+z), 3 = west (-x), matching
@@ -25,12 +26,15 @@ enum Turn { STRAIGHT, RIGHT, LEFT, U_TURN }
 
 ## Number of directions.
 const DIRECTION_COUNT: int = 4
+## Connection masks of the two straight road pieces (N+S, E+W).
+const MASK_NORTH_SOUTH: int = CityGrid.ROAD_NORTH | CityGrid.ROAD_SOUTH
+const MASK_EAST_WEST: int = CityGrid.ROAD_EAST | CityGrid.ROAD_WEST
 
 ## Half a cell in world units (cell-local coordinates run -HALF..HALF).
 const HALF_CELL: float = PlaceholderArt.CELL_SIZE / 2.0
 
 ## Points sampled along a turn / U-turn curve.
-const TURN_SAMPLES: int = 8
+const TURN_SAMPLES: int = 16
 const U_TURN_SAMPLES: int = 12
 
 ## How far into the cell a U-turn loop reaches (share of half a cell).
@@ -120,10 +124,17 @@ func get_border_entries() -> Array[Dictionary]:
 
 
 ## True if more than two roads meet at [param cell], or it is a dead end
-## (where cars U-turn across both lanes): only one car at a time there.
+## (where cars pull in across both lanes): only one car at a time there.
 func is_shared_cell(cell: Vector2i) -> bool:
 	var connections: int = _bit_count(get_mask(cell))
 	return connections >= 3 or connections <= 1
+
+
+## True if [param cell] is a 90-degree bend (two roads, not opposite):
+## a long vehicle's body swings across the other lane there.
+func is_bend(cell: Vector2i) -> bool:
+	var mask: int = get_mask(cell)
+	return _bit_count(mask) == 2 and mask != MASK_NORTH_SOUTH and mask != MASK_EAST_WEST
 
 
 ## Ways out of [param cell] for a car that entered heading [param entry]:
@@ -233,36 +244,24 @@ static func polyline_length(points: PackedVector3Array) -> float:
 	return length
 
 
-## Pavement waypoints for walking the road [param cells] in order (each
-## next to the previous): one point per cell, [param offset] from the
-## centre line on the [param side] of the walking direction (+1 = keep
-## right, -1 = keep left; corners cut across where the kerb turns away),
-## two at a U-turn. Returns
-## [code]{"cells": Array[Vector2i], "offsets": Array[Vector2]}[/code]:
-## each offset (x, z, world units) is relative to its cell's centre.
-static func sidewalk_waypoints(cells: Array[Vector2i], offset: float, side: float) -> Dictionary:
-	var out_cells: Array[Vector2i] = []
-	var out_offsets: Array[Vector2] = []
-	for index: int in cells.size():
-		var heading_in: int = _step_direction(cells, index - 1) if index > 0 else _step_direction(cells, index)
-		var heading_out: int = _step_direction(cells, index) if index < cells.size() - 1 else heading_in
-		if heading_in < 0 or heading_out < 0:
-			out_cells.append(cells[index])
-			out_offsets.append(Vector2.ZERO)
-			continue
-		var kerb_in: Vector2 = right_of(heading_in) * side * offset
-		var kerb_out: Vector2 = right_of(heading_out) * side * offset
-		if heading_out == reverse(heading_in):
-			var ahead: Vector2 = direction_vector(heading_in) * offset * U_TURN_REACH
-			out_cells.append_array([cells[index], cells[index]])
-			out_offsets.append_array([kerb_in + ahead, kerb_out + ahead])
-		elif heading_out == heading_in:
-			out_cells.append(cells[index])
-			out_offsets.append(kerb_in)
-		else:
-			out_cells.append(cells[index])
-			out_offsets.append(kerb_in + kerb_out)
-	return {"cells": out_cells, "offsets": out_offsets}
+## [method lane_path] cut off at the kerb: a car pulling into a building
+## or the closed end of a dead end stops at the edge of the carriageway
+## (it shrinks away there) instead of driving over the pavement, and one
+## pulling out starts there. [param trim_start] cuts the start (entry side),
+## [param trim_end] the end (exit side), at [param kerb] from the centre.
+static func kerb_lane_path(entry: int, exit: int, lane_offset: float, trim_start: bool, trim_end: bool, kerb: float) -> PackedVector3Array:
+	var key: String = "%d_%d_%.3f_%s_%s_%.3f" % [entry, exit, lane_offset, trim_start, trim_end, kerb]
+	if _path_cache.has(key):
+		return _path_cache[key]
+	var points: PackedVector3Array = lane_path(entry, exit, lane_offset)
+	if trim_end:
+		points = _clip_beyond(points, direction_vector(exit), kerb)
+	if trim_start:
+		points.reverse()
+		points = _clip_beyond(points, -direction_vector(entry), kerb)
+		points.reverse()
+	_path_cache[key] = points
+	return points
 
 
 # --- Internals -------------------------------------------------------------------------
@@ -288,6 +287,27 @@ static func _step_direction(cells: Array[Vector2i], index: int) -> int:
 	if index < 0 or index + 1 >= cells.size():
 		return -1
 	return CityGrid.NEIGHBOUR_OFFSETS.find(cells[index + 1] - cells[index])
+
+
+## [param points] up to where they first go further than [param limit]
+## along [param direction] (cut exactly at the limit).
+static func _clip_beyond(points: PackedVector3Array, direction: Vector2, limit: float) -> PackedVector3Array:
+	var clipped: PackedVector3Array = []
+	var axis: Vector3 = Vector3(direction.x, 0.0, direction.y)
+	for index: int in points.size():
+		var reach: float = points[index].dot(axis)
+		if reach <= limit:
+			clipped.append(points[index])
+			continue
+		if index > 0:
+			var before: float = points[index - 1].dot(axis)
+			var t: float = clampf((limit - before) / (reach - before), 0.0, 1.0)
+			clipped.append(points[index - 1].lerp(points[index], t))
+		break
+	if clipped.size() < 2:
+		# Starts beyond the limit already: keep a tiny stub so it is drivable.
+		return points.slice(0, 2)
+	return clipped
 
 
 static func _to_3d(points: Array[Vector2]) -> PackedVector3Array:

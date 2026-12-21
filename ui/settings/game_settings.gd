@@ -32,6 +32,9 @@ const KEY_MUSIC_VOLUME: String = "music_volume"
 const KEY_SFX_VOLUME: String = "sfx_volume"
 const DEFAULT_MUSIC_VOLUME: float = 0.6
 const DEFAULT_SFX_VOLUME: float = 0.8
+## The speaker button's "all sound off" switch (volumes are kept as they are).
+const KEY_MUTED: String = "muted"
+const DEFAULT_MUTED: bool = false
 
 ## Household section: "Pause aging" stops residents growing older (for
 ## players who don't want anyone to pass away).
@@ -87,6 +90,17 @@ static func get_sfx_volume() -> float:
 ## Saves the sound-effects volume (clamped to 0..1).
 static func set_sfx_volume(value: float) -> void:
 	_store(SECTION_AUDIO, KEY_SFX_VOLUME, clampf(value, 0.0, 1.0))
+
+
+## True if the player switched all sound off with the speaker button. Use
+## AudioManager.set_muted to change it (that also applies it to the mixer).
+static func get_muted() -> bool:
+	return bool(_load().get_value(SECTION_AUDIO, KEY_MUTED, DEFAULT_MUTED))
+
+
+## Saves the speaker button's on/off choice.
+static func set_muted(muted: bool) -> void:
+	_store(SECTION_AUDIO, KEY_MUTED, muted)
 
 
 ## True when residents should not age (Settings > Pause aging).

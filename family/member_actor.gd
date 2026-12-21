@@ -9,9 +9,11 @@
 ##    first, shorter walk on ties). Nothing in town serves it -> a thought
 ##    bubble with that need's word ("Food?") so the player learns what to
 ##    build. Nothing needed -> potter at home or take a stroll.
-## 2. Walk: home door -> entrance road cell -> road cells
-##    ([method CityMap.find_path]) -> the target's door, turning to face
-##    the way they walk.
+## 2. Walk: the destination is chosen on the road network
+##    ([method CityMap.find_path]: reachable, shortest); the walk itself
+##    follows the pavement from the door they are at to the target's door
+##    ([method CityMap.get_walkways], a [WalkRoute]), crossing only at
+##    zebras and waiting at the kerb while a car comes.
 ## 3. Visit: "go inside" (the figure hides; a small bubble over the door
 ##    names who is in), restoring needs at the building's
 ##    [code]serves[/code] rate ([method CityMap.get_serves]; the family
@@ -58,23 +60,23 @@ const DEFAULT_UNSERVED_RETRY_SECONDS: float = 12.0
 ## (multiplied by the member's own scale).
 const CHARACTER_SCALE: float = 1.35
 
-## A waypoint counts as reached within this distance (world units).
-const ARRIVE_DISTANCE: float = 0.05
-
 ## Walking bob: height and steps per second.
 const BOB_HEIGHT: float = 0.06
 const BOB_STEPS_PER_SECOND: float = 4.0
 
-## Each member keeps to their own spot on the road so several walkers
-## don't merge into one; offsets (in cells) by slot index.
-const LANE_OFFSETS: Array[Vector2] = [Vector2(0.18, 0.18), Vector2(-0.18, -0.12), Vector2(0.05, -0.22), Vector2(-0.2, 0.2), Vector2(0.22, -0.05), Vector2(-0.05, 0.24)]
+## Each member walks a little further out on the pavement by slot (world
+## units, cycling), so housemates walking together don't merge into one.
+const LATERAL_STEP: float = 0.025
+const LATERAL_SLOTS: int = 3
 
-## Where members stand at home, spread along the front of the house (in
-## cells, relative to the door, before the house's rotation is applied).
-const HOME_SPOT_SPACING: float = 0.36
+## Where members stand at home: spread along the pavement in front of the
+## door (in cells, relative to the door, before the house's rotation), in
+## two rows so a big household fits on the pavement strip (a road cell's
+## pavement is the outer 0.2 cells).
+const HOME_SPOT_SPACING: float = 0.15
 ## Slot whose home spot is right in front of the door (others spread out).
 const HOME_SPOT_CENTRE_SLOT: float = 2.5
-const HOME_SPOT_DEPTH: float = 0.25
+const HOME_SPOT_DEPTHS: Array[float] = [0.06, 0.14]
 
 ## Bubbles: lift above the head, extra lift per visitor slot (so several
 ## people in one building stack), font and outline sizes.
@@ -134,8 +136,8 @@ var _state: State = State.AT_HOME
 var _purpose: Purpose = Purpose.NONE
 ## Seconds until the next think (AT_HOME / STROLL_PAUSE).
 var _wait_timer: float = 0.0
-## World points still to walk to, in order.
-var _waypoints: Array[Vector3] = []
+## The walk under way (null when not walking).
+var _route: WalkRoute
 ## Building being walked to or visited ({} if none).
 var _destination: Dictionary = {}
 ## Road cell a stroll ends at.
@@ -442,36 +444,53 @@ func _start_trip(purpose: Purpose, destination: Dictionary, route: Array[Vector2
 	_target_need_was_low = need_was_low
 	_at_building = {}
 	_state = State.WALKING
-	_set_waypoints(route)
+	_plan_walk(route)
 
 
-## Road cells to walk through, then the destination's door (or home spot).
-func _set_waypoints(route: Array[Vector2i]) -> void:
-	_waypoints.clear()
-	for cell: Vector2i in route:
-		_waypoints.append(_map.cell_to_world(cell) + _lane_offset())
+## The pavement walk from here to the destination's door (or home spot,
+## or the end of a stroll). [param route] is the road route the trip was
+## chosen by; if the pavement has no way (should not happen) the member
+## walks that road route instead, as before pavements existed.
+func _plan_walk(route: Array[Vector2i]) -> void:
+	var walkways: Walkways = _map.get_walkways()
+	var lateral: float = LATERAL_STEP * (_slot % LATERAL_SLOTS)
+	var target: Vector3 = Vector3.INF
 	match _purpose:
 		Purpose.VISIT:
-			_waypoints.append(_map.get_building_door_world(_destination))
+			target = _map.get_building_door_world(_destination)
 		Purpose.HOME:
-			_waypoints.append(_home_spot(_destination))
+			target = _home_spot(_destination)
+	if target != Vector3.INF:
+		_route = walkways.route_to_point(global_position, target, lateral)
+	else:
+		_route = walkways.route_to_cell(global_position, route[route.size() - 1], lateral)
+	if _route.is_valid():
+		return
+	Walkways.stats["fallback_routes"] = int(Walkways.stats["fallback_routes"]) + 1
+	_route = WalkRoute.new()
+	for cell: Vector2i in route:
+		var centre: Vector3 = _map.cell_to_world(cell)
+		_route.add_point(Vector2(centre.x, centre.z), -1, cell)
+	if target != Vector3.INF:
+		_route.add_point(Vector2(target.x, target.z), -1, CityGrid.NO_CELL)
 
 
 func _walk(delta: float) -> void:
-	if _waypoints.is_empty():
+	if _route == null or _route.is_finished():
 		_arrive()
 		return
-	var target: Vector3 = _waypoints[0]
-	var to_target: Vector3 = target - global_position
-	to_target.y = 0.0
 	var step: float = _behaviour_float("walk_speed", DEFAULT_WALK_SPEED) * _stages.get_walk_speed(member.stage) * delta
-	if to_target.length() <= maxf(step, ARRIVE_DISTANCE):
-		global_position = Vector3(target.x, 0.0, target.z)
-		_waypoints.remove_at(0)
+	var before: Vector3 = global_position
+	global_position = _route.advance(global_position, step, delta, _map.get_walkways(), Engine.get_process_frames())
+	var moved: Vector3 = global_position - before
+	if moved.length() > 0.0001:
+		_face(moved, delta)
+		_figure.position.y = absf(sin(_clock * BOB_STEPS_PER_SECOND * PI)) * BOB_HEIGHT
 	else:
-		global_position += to_target.normalized() * step
-		_face(to_target, delta)
-	_figure.position.y = absf(sin(_clock * BOB_STEPS_PER_SECOND * PI)) * BOB_HEIGHT
+		# Waiting at the kerb: stand still, looking across the road.
+		_figure.position.y = 0.0
+		if _route.waiting:
+			_face(_route.get_target() - global_position, delta)
 
 
 ## Turns smoothly towards [param direction] (the figure's front is +z).
@@ -586,7 +605,7 @@ func _reroute() -> void:
 		_at_building = {}
 		_think_soon(State.STROLL_PAUSE, 0.0)
 		return
-	_set_waypoints(route)
+	_plan_walk(route)
 
 
 ## After the ground changed under an idle member: fine if near a road (or
@@ -600,7 +619,7 @@ func _recover_position() -> void:
 func _hop_home() -> void:
 	_state = State.HOPPING
 	_purpose = Purpose.NONE
-	_waypoints.clear()
+	_route = null
 	var tween: Tween = create_tween()
 	tween.tween_property(_figure, "scale", Vector3.ONE * 0.01, HOP_SECONDS)
 	tween.tween_callback(_place_at_home)
@@ -613,7 +632,7 @@ func _hop_home() -> void:
 func _place_at_home(reset_timer: bool = true) -> void:
 	_state = State.AT_HOME
 	_purpose = Purpose.NONE
-	_waypoints.clear()
+	_route = null
 	_destination = {}
 	_figure.visible = true
 	_bubble.visible = false
@@ -630,12 +649,13 @@ func _place_at_home(reset_timer: bool = true) -> void:
 		_wait_timer = _behaviour_float("think_seconds", DEFAULT_THINK_SECONDS)
 
 
-## This member's standing spot just outside the house door.
+## This member's standing spot on the pavement just outside the house door.
 func _home_spot(home: Dictionary) -> Vector3:
 	var front: Vector2 = Vector2(_map.get_grid().get_front_direction(home["rotation"]))
 	var side: Vector2 = Vector2(-front.y, front.x)
 	var offset_cells: float = (float(_slot) - HOME_SPOT_CENTRE_SLOT) * HOME_SPOT_SPACING
-	var spot: Vector2 = side * offset_cells + front * HOME_SPOT_DEPTH
+	var depth: float = HOME_SPOT_DEPTHS[_slot % HOME_SPOT_DEPTHS.size()]
+	var spot: Vector2 = side * offset_cells + front * depth
 	return _map.get_building_door_world(home) + Vector3(spot.x, 0.0, spot.y) * PlaceholderArt.CELL_SIZE
 
 
@@ -691,11 +711,6 @@ func _nearest_road_cell(world_position: Vector3) -> Vector2i:
 	return best
 
 
-func _lane_offset() -> Vector3:
-	var offset: Vector2 = LANE_OFFSETS[_slot % LANE_OFFSETS.size()] * PlaceholderArt.CELL_SIZE
-	return Vector3(offset.x, 0.0, offset.y)
-
-
 # --- Bubbles -------------------------------------------------------------------------
 
 func _create_bubble() -> Label3D:
@@ -749,7 +764,7 @@ func _show_visit_bubble() -> void:
 func _think_soon(state: State, seconds: float = -1.0) -> void:
 	_state = state
 	_purpose = Purpose.NONE
-	_waypoints.clear()
+	_route = null
 	_wait_timer = seconds if seconds >= 0.0 else _behaviour_float("think_seconds", DEFAULT_THINK_SECONDS)
 
 

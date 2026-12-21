@@ -7,7 +7,8 @@ core/            Autoload singletons and shared code (owned by foundation)
   camera/        CameraRig (pan/zoom/rotate, mouse + touch, tap signal)
   debug/         DebugMode autoload, DebugRegistry, DebugCheats, DebugPresets, frame stats, log capture
 city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController,
-                 MinigameMarkers (play badges), GamesDirectory (Games list logic)
+                 MinigameMarkers (play badges), GamesDirectory (Games list logic),
+                 Walkways + WalkRoute (pavements, zebra crossings, pedestrian routes; node-free)
   ambient/       AmbientLife: cosmetic cars (CarTraffic) and townsfolk (PedestrianCrowd), RoadLanes, AmbientPopulation
 family/          FamilyController, MemberActor (walking + autonomy), NeighbourActor, NeedsLogic, Resident + household model (Household, HouseholdLife, LifeStages, RelationshipRules, HouseholdRules, ...), FamilyDebug
 home/            Home interior: HomeScene, HomeRoomView, HomeDecorator, HomeLayout, HomeComfort, HomeStore
@@ -138,7 +139,8 @@ presses never move the camera.
 ### PlaceholderArt (`core/art/placeholder_art.gd`, static)
 - `CELL_SIZE = 2.0` world units per grid cell - **the city grid must use this**
 - `create_building(id) -> Node3D` / `create_building_from_definition(def)` - origin at footprint centre on the ground, front (door) facing +z; the definition's `style` picks the look (`block`, `house`, `shop`, `park`, `plaza`, `tree`, `bench`, `flowers`, `fountain`, `road`). The node holds ONE MeshInstance3D (`MESH_NODE_NAME`, "Mesh") with the merged mesh of `get_building_mesh(def) -> Mesh` (cached per look); `casts_shadow(def) -> bool` (roads, benches, flower beds, fountains: no)
-- `create_road_piece(connections: int) -> Node3D` - one road cell (one merged mesh, `get_road_mesh(connections) -> Mesh`); `connections` is a `CityGrid.ROAD_*` bit mask (lane markings towards joined neighbours, kerbs elsewhere)
+- `create_road_piece(connections: int, mid_crossing = false) -> Node3D` - one road cell (one merged mesh, `get_road_mesh(connections, mid_crossing) -> Mesh`); `connections` is a `CityGrid.ROAD_*` bit mask. Cross-section of a 2.0 cell: carriageway +-`ROAD_CARRIAGEWAY_HALF_WIDTH` (0.6; two lanes, cars on the right) and a raised pavement band (`SIDEWALK_*`, kerb stones `KERB_*`) on every side that does not join a road, plus the corner squares between two joined sides. Centre-line dashes on straights, bends and dead ends; a junction (3+ joined sides) has a zebra (`CROSSING_*`) across every joined arm instead; `mid_crossing` adds a zebra across the middle of a straight. So there are at most 16 x 2 road looks
+- `get_vehicle_length(style)`, `get_vehicle_width(style)` - vehicle body size before the data `scale`
 - `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working (not used on play buildings: their badge shows it)
 - `is_play_building(definition) -> bool` - hosts a mini-game registered in `minigames.json`; such buildings get a **rooftop play sign** (accent-coloured roof trim + a sign board with a white "play" triangle, sizes in `data/markers.json` "sign") added by `create_building*`; `get_play_accent_colour()` (the shared "play" colour, `markers.json`)
 - Ambient actors, each ONE merged vertex-coloured mesh (one draw call), cached per look: `create_vehicle_mesh(style, colour) -> Mesh` (`VEHICLE_CAR` / `VEHICLE_VAN` / `VEHICLE_BUS`; origin on the ground, front +z), `get_vehicle_length(style)`, `create_townsperson_mesh(body, hair = transparent) -> Mesh` (same build as `create_person`), `get_vertex_colour_material()`
@@ -166,6 +168,7 @@ south -> east -> north -> west. Grid cells run (0,0)..(size-1); +x = world +x,
 Treat returned records as read-only.
 
 - signal `map_changed` - after any place / move / remove / reload (re-path walkers here)
+- `get_walkways() -> Walkways` - the pavement network for the current roads (built on first use after each map change, then shared by everyone: road art, cars, townsfolk, residents, neighbours). See "Pavements and crossings" below
 - Geometry: `get_district_size() -> Vector2i`, `cell_to_world(cell) -> Vector3` (cell centre, y = 0), `world_to_cell(world) -> Vector2i`, `get_building_world_centre(building) -> Vector3`, `get_building_door_world(building) -> Vector3`, `is_in_bounds(cell)`, `is_cell_free(cell)`, `is_road(cell)`
 - Queries (family etc.): `get_buildings() -> Array[Dictionary]`, `get_building_at(cell) -> Dictionary` (any covered cell; `{}` if none), `get_definition(building) -> Dictionary`,
   `get_serves(building) -> Dictionary` (**use this, not the definition's "serves"**: the family house's comes from its furniture via `HomeStore.get_home_serves()`), `refresh_home_serves()` (re-read the home; done on load), `get_buildings_serving(need) -> Array` (working buildings only - road-connected where required - biggest restore first), `get_building_entrance_cell(building) -> Vector2i` (adjacent road cell, door side preferred; `CityGrid.NO_CELL` if none), `is_connected_to_road(building) -> bool`, `find_path(from_cell, to_cell) -> Array[Vector2i]` (4-way along roads, both ends included; empty if either cell isn't a road or they're not joined), `get_family_home() -> Dictionary`
@@ -183,8 +186,46 @@ var home: Dictionary = map.get_family_home()
 var targets: Array = map.get_buildings_serving("hunger")
 var route: Array[Vector2i] = map.find_path(
     map.get_building_entrance_cell(home), map.get_building_entrance_cell(targets[0]))
-# walk: map.get_building_door_world(home) -> cell_to_world(each cell) -> door of target
+# walk (on the pavements, crossing only at zebras):
+var walk: WalkRoute = map.get_walkways().route_to_point(
+    map.get_building_door_world(home), map.get_building_door_world(targets[0]))
+# each frame: position = walk.advance(position, speed * delta, delta, map.get_walkways(), Engine.get_process_frames())
 ```
+
+### Pavements and crossings (`city/walkways.gd`, `city/walk_route.gd`, node-free, tested in `tests/test_walkways.gd`)
+People never walk in the carriageway except straight across a zebra.
+`Walkways` is built from the road cells (`Walkways.new(grid, ambient.json "walkways")`):
+- **Pedestrian graph** (an `AStar2D`, no nodes): four corner points per road
+  cell on the walk line (`SIDEWALK_WALK_LINE`, 0.83 from the cell middle -
+  always on pavement), joined along each pavement edge (a side with no road)
+  and on to the neighbouring road cells' corners. Crossing edges: across
+  every arm of a junction, and across a straight at a **mid-block crossing**.
+  Crossing edges cost `crossing_cost` x their length, so a walker only
+  crosses when it saves a real detour, and always perpendicular to the road.
+  Roads running into the district edge stay open there (`effective_mask`):
+  no pavement across them, no way across.
+- **Mid-block crossings** (`find_mid_block_crossings`, deterministic, used by
+  the road art too): along each run of two-way cells, every building
+  entrance must be within `crossing_reach_cells` of a junction / dead end /
+  crossing; if not, a zebra goes on the entrance cell if it is straight,
+  else the nearest straight within reach. A closed loop always gets one.
+- **Routes**: `route_to_point(from, to, lateral)` (door to door) and
+  `route_to_cell(from, cell, lateral)` (a stroll) return a `WalkRoute`
+  (points, which legs are crossings, cells). A walker starting or ending
+  in the carriageway (old saves, a road built under them) steps out at the
+  nearest crossing end. Walkers keep to their right: on a pavement next to
+  the carriageway they shift `pass_offset` outwards when it is on their
+  left, plus a per-walker `lateral`, so people walking opposite ways pass
+  on different lines; on a zebra they keep right by a quarter of that.
+- **Right of way** (per crossing, stamps keyed by frame number; "recent" =
+  this frame or the one before): a walker at the kerb of a crossing leg
+  `claim_approach`es it and waits while `is_blocked_for_people` (a car has
+  marked itself committed - on the zebra or unable to stop - or has
+  priority), at most `kerb_wait_max_seconds` (counted in
+  `Walkways.stats.kerb_timeouts`); on the zebra it `claim_on`s it, and it
+  claims the next crossing within `approach_distance` ahead. Cars see
+  `is_occupied` / `is_approached` (see Ambient life). `is_in_carriageway`
+  and `crossing_at` are for tools and tests.
 
 ### City scene internals (`city/`, not for other systems)
 `city.gd` wires the nodes and routes taps (build mode first, else the
@@ -236,7 +277,8 @@ Play buildings (`PlaceholderArt.is_play_building`) stand out three ways:
 
 ### Ambient life (`city/ambient/`)
 Purely cosmetic cars and townsfolk. `AmbientLife` (node in the city scene,
-created by city.gd with `setup(map, family_positions_callable)`) owns
+created by city.gd with `setup(map, family_positions_callable)`; the
+callable only feeds `get_people_positions()` for tools) owns
 `CarTraffic` and `PedestrianCrowd` and moves them all from its own
 `_process` (one loop per kind, no per-actor scripts, no physics bodies,
 one merged mesh per actor). Nothing is saved: every time the city opens the
@@ -248,28 +290,55 @@ town is filled straight away (people already mid-walk), then topped up.
   (also the master `enabled` switch and `cast_shadows`).
 - Roads (`RoadLanes`, node-free, tested): built from `CityGrid` road cells on
   every `map_changed`. **Cars keep to the right-hand side** (`lane_offset`
-  right of the centre line); lane polylines per (entry, exit) direction are
-  precomputed and cached (tight right turns, wide left turns, U-turn loops at
-  dead ends). Exits: never straight back except at dead ends; a road that
-  runs into the district edge leads out of town.
+  right of the centre line, inside the 0.6 carriageway); lane polylines per
+  (entry, exit) direction are precomputed and cached (tight right turns,
+  wide left turns), and `kerb_lane_path` cuts one at the kerb for a car
+  pulling into / out of a building or the end of a dead end. Exits: never
+  straight back; a road that runs into the district edge leads out of town.
 - Cars (`CarTraffic`): appear by pulling out of a building's entrance (homes,
-  shops, fun) or driving in from a road leaving the district, drive
-  `trip_cells` cells choosing random turns (straight favoured), then pull into
-  a building or drive out of town, growing/shrinking as they appear and go.
-  They slow for corners, keep `gap` behind the car ahead in their lane, brake
-  for people (townsfolk and family members) in their lane, and take turns in
-  junctions / dead ends (one car at a time). After `give_up_wait_seconds` of
-  waiting a car ignores all that briefly, so traffic can never jam.
+  shops, fun), out of the end of a dead end or driving in from a road
+  leaving the district, drive `trip_cells` cells choosing random turns
+  (straight favoured, avoiding dead ends mid-trip), then pull into a
+  building, the end of a dead end or drive out of town - growing/shrinking
+  at the kerb, never on the pavement. Rules (no physics):
+  - keep `gap` behind the car ahead in their lane (oncoming cars seen across
+    a turn don't count); when that one is queuing, stop short of a zebra;
+  - junctions and dead ends take one car at a time, bends one direction at
+    a time (bodies swing across the other lane on the turn). A car books
+    the next such cell - and the one after, if it drives straight on into
+    another, so two cars never each hold what the other needs - when it
+    gets close, waits with its bumper `JUNCTION_STOP_MARGIN` back, goes in
+    arrival order, frees it once its tail is out;
+  - turn into a driveway only to the right (own side) out on the road, and
+    pull out of one into the near lane;
+  - the body is drawn between its wheels, turned along the line between
+    them, so long vehicles follow curves without swinging out;
+  - **zebras**: stop before the line (any part of the body, plus
+    `PERSON_CLEARANCE`) for anyone on or walking up to a crossing; mark
+    crossings the car is on or can no longer stop for (`crossing_stop_margin`,
+    emergency braking up to 2x for someone who stepped out late), so people
+    wait; after `crossing_patience_seconds` stopped, take the turn (people
+    not yet on the zebra let it go). No braking for people anywhere else:
+    nobody is ever in the carriageway outside a zebra.
+  - after `give_up_wait_seconds` waiting, a car ignores other cars for 2 s
+    (traffic can never lock up for good) but still stops for anyone on a
+    zebra. `CarTraffic.stats` counts `ghost_through`, `crossing_stops`,
+    `priority_turns`. Measured over 3000-5000 frames in the big city / end
+    game presets: 0 ghosts, 0 people in the carriageway outside a zebra,
+    car-car and car-person contacts only grazing (< 0.05 units).
 - Townsfolk (`PedestrianCrowd`): smaller, muted, no family hair colours, no
-  bubbles, never tappable. They step out of a building, walk the pavement edge
-  (`RoadLanes.sidewalk_waypoints`, routes from `CityMap.find_path`), linger
-  by benches / parks / fountains / flower beds or window-shop, then go into a
-  shop or home.
-- Map changes: a car whose road or way ahead is removed shrinks away; people
-  whose route or destination vanished re-plan from the nearest road (or fade
-  away if stranded). Build mode carries on regardless; nothing here takes input.
-- Cost (measured, 24x24 district almost filled: 18 cars + 26 people): ~0.33 ms
-  of script per frame; +10-20 draw calls on screen.
+  bubbles, never tappable. They step out of a building, walk the pavements
+  (`Walkways.route_to_point` / `route_to_cell`, reachability from
+  `CityMap.find_path`), linger by benches / parks / fountains / flower beds
+  or window-shop, then go into a shop or home.
+- Map changes: a car whose road or way ahead is removed shrinks away and
+  every booking is redone; people whose route or destination vanished
+  re-plan on the new pavements (or fade away if stranded). Build mode
+  carries on regardless; nothing here takes input.
+- Cost (measured, big city preset: ~18 cars + ~26 people): ~0.65 ms of
+  script per frame headless (cars, crossings and walkers); +10-20 draw
+  calls on screen. Building the pavement graph after a map change: ~3.4 ms
+  in the big city (most of it finding building entrances).
 
 ### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
 Resource chips, level + xp bar, Menu button; updates itself from EventBus.
@@ -353,7 +422,7 @@ beds from `HomeStore.get_item_ids()`, connected social places).
   `set_build_mode(active)`
 - `get_visitors(building)` (residents inside + neighbours at the door),
   `get_visitor_names`, `get_member_ids_at_home()`, `get_people_positions()`
-  (cars give way), `save_now()`, `get_covered_height()`,
+  (tools: overlap checks), `save_now()`, `get_covered_height()`,
   `get_card_member_id()`, `get_focus_point()`, `get_happiness_chip()`,
   `get_next_goal()` (fed to the next-goal chip)
 - `get_life()`, `get_context()`, `get_members() -> Array[Resident]`,
@@ -379,13 +448,17 @@ nobody is left a newcomer arrives (city and home untouched).
 
 `MemberActor` (one per resident) is the visible character and its autonomy:
 think (lowest need below `seek_threshold` that a reachable working building
-serves) -> walk the road path -> visit (figure hides, bubble over the door,
+serves) -> walk there on the pavements (`Walkways` route; road reachability
+and choices still from `find_path`) -> visit (figure hides, bubble over the door,
 needs restored) -> think again / stroll / walk home. Size, walk speed and
 hair follow the life stage (`refresh_look()` after growing up). Extra
 public API: `go_to_event(building)`, `fade_away(on_done)`, `get_slot()`.
 `NeighbourActor` walks between social places, stays a while, shows a name
 tag ("New face" until met, coloured by closeness), and can `hold(seconds)`
-for a resident coming to say hello.
+for a resident coming to say hello. Residents and neighbours walk the
+pavements like townsfolk (zebras only, waiting at the kerb for cars) and
+stand on the pavement by a door; neighbours standing within
+`TAG_STACK_RADIUS` of each other stack their name tags (`set_tag_stack`).
 
 UI (`ui/family/`, display only): `MemberCard` (Needs / Life tabs: stage,
 age bar, relationships, People, Grow the family, Move to own place),
@@ -654,11 +727,12 @@ How the city is drawn:
   shadows.
 - **Buildings and roads**: `TownBatch` (`core/art/town_batch.gd`, used by
   `CityView` and `MenuBackdrop`). Every look - a building id, or a road
-  piece's 4-bit connection mask - has ONE cached merged mesh, and every
+  piece's 4-bit connection mask (`Walkways.effective_mask`) plus "has a
+  mid-block zebra" - has ONE cached merged mesh, and every
   copy of it in a chunk of `CHUNK_CELLS` cells (24 = the whole current
   district) is an instance of one `MultiMeshInstance3D`. So draw calls
   scale with the number of different looks on screen, not with the number
-  of buildings. `rebuild(grid, hidden_origin)` runs on every map change
+  of buildings. `rebuild(grid, hidden_origin, mid_crossings = null)` runs on every map change
   (deferred, once per frame): it only recomputes instance transforms and
   re-uploads MultiMeshes whose instances changed - no vertex work, no
   node churn. There are no per-building nodes: picking uses CityMap's
@@ -766,7 +840,7 @@ documented `_example_entry`.
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
 | `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
 | `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
-| `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane / pavement offsets, spacing, trip lengths, styles and colours. |
+| `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane offset, crossing manners (`crossing_stop_margin`, `crossing_patience_seconds`, `give_up_wait_seconds`), spacing, trip lengths, styles and colours; `walkways` (mid-block `crossing_reach_cells`, `crossing_cost`, `pass_offset`, `approach_distance`, `kerb_wait_max_seconds`). |
 | `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 
 ## City ↔ family contract
@@ -780,11 +854,12 @@ info card as buttons (each opens `open_member_card`), and calls
 `top_inset` from the HUD, and calls `keep_in_view` when a panel opens or
 changes subject.
 
-`city.gd` also feeds `get_people_positions()` to ambient traffic and
-`get_next_goal` to the next-goal chip.
+`city.gd` also feeds `get_next_goal` to the next-goal chip
+(`get_people_positions()` is only used by tools now: cars and people share
+the road through the zebra crossings in `Walkways`).
 
 `family/` only uses the `CityMap` API above (notably `get_family_home`,
-`get_buildings_serving`, `get_building_entrance_cell`, `find_path`,
+`get_buildings_serving`, `get_building_entrance_cell`, `find_path`, `get_walkways`,
 `cell_to_world`, `get_building_door_world`, signal `map_changed`). It adds its
 own node to the city scene rather than reaching into city nodes.
 
@@ -838,9 +913,51 @@ fields load as new-game defaults; a corrupt file is moved to
 - `AudioManager.play_combo(sfx_id, step)` — same sound, pitch rising with a combo step.
 - `AudioManager.play_countdown_tick()` — the shared "time is running out" tick.
 - `AudioManager.play_music(track_id)` — crossfades to `town` or `games`; follows the scene automatically.
+- `AudioManager.set_muted(bool)` / `is_muted()` + signal `muted_changed(muted)` — the speaker
+  button (saved in GameSettings `muted`); silences Music, SFX and Ambience only.
+- `AudioManager.get_current_soundscape()`, `get_ambience() -> AmbiencePlayer`, `is_unlocked()`.
 - Every button gets a tap sound automatically; override one with `button.set_meta(&"sfx", id)`.
 
+Buses come from `default_bus_layout.tres` (Master, Music, SFX, Ambience, all
+sending to Master). Never add buses at runtime with `AudioServer.add_bus()`
+(index -1): on the web the new bus is inserted *before* Master and the browser
+mixer forms a gain loop, which is silent. Ambience follows the SFX slider plus
+`ambience.level_db`.
+
+**Music** (`music_deck.gd`, `MusicDeck`) is live-sequenced: each track in
+`data/audio.json` (`music.tracks`) is a recipe of chords and voices (pad, bass,
+rolled chord, melody, bells, percussion pattern) played with short instrument
+samples from `core/audio/music/`, pitched to the note. It plans one bar ahead,
+so it never repeats exactly and never relies on long looping files (looped
+samples restart late and from the wrong offset on the web).
+`tools/audio/render_music_preview.gd -- <out_dir> [seconds]` renders each track
+to a WAV for listening.
+
+**Ambience** (`ambience_player.gd`, `AmbiencePlayer`, owned by AudioManager):
+per-scene soundscapes (`ambience.scene_soundscapes`, `ambience.soundscapes`).
+Beds (breeze, town hum that grows with city level, room tone) are played as
+overlapping passes with 1.5 s crossfades; one-shots (birds, clock) are
+scattered at random; in the city a car whoosh plays when cars come near the
+camera's focus (cars are read from the `ambient_life` group's
+`get_car_positions()`), rate-limited. Mini-games have no ambience.
+
+**Web** (`web_audio.gd`, `WebAudio`, static): a helper script in the Web
+export preset's `html/head_include` captures the engine's AudioContext and
+resumes it synchronously inside every tap/click/key on the page (iOS refuses
+Godot's own touchstart resume), asks WebKit for a `playback` audio session
+(silent-switch), falls back to a silent `<audio>` loop on older iOS, retries
+after interruptions, and catches every refusal. `WebAudio.get_status()`,
+`try_unlock()` and `play_test_tone()` talk to it. `tools/playtest/package_web.py`
+embeds the audio worklets as blob: URLs, because a sandboxed iframe without
+`allow-same-origin` cannot fetch them (every sound waits on that worklet).
+`ui/audio/`: `SoundToggleButton` (speaker on the main menu and HUD),
+`SoundUnlockChip` ("Tap to enable sound", shown when the browser is still
+locked after a tap). The debug panel's **Sound** section (`audio_debug.gd`)
+shows the browser context state, sample rate, playback type and unlock, and
+can play a browser test tone or a game sound.
+
 Sound ids, volumes, pitch variance and rate limits live in `data/audio.json`.
-The WAV files in `core/audio/sfx/` and `core/audio/music/` are generated by
-`tools/audio/generate_audio.gd` and can be replaced by real recordings of the
-same name. Run the game with `-- --audio-log` to print every sound played.
+The WAV files in `core/audio/sfx/`, `core/audio/music/` and `core/audio/ambience/`
+are generated by `godot --headless --path . -s tools/audio/generate_audio.gd [-- sfx|music|ambience]`
+(then `--import`) and can be replaced by real recordings of the same name.
+Run the game with `-- --audio-log` to print every sound played.

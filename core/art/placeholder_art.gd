@@ -108,15 +108,44 @@ const FOUNTAIN_HEIGHT: float = 0.6
 const FOUNTAIN_STONE_COLOUR: Color = Color(0.72, 0.74, 0.77)
 const WATER_COLOUR: Color = Color(0.45, 0.7, 0.92)
 
-## Road pieces: slab height/colour, lane marking and kerb sizes/colours.
+## Road pieces: slab height/colour, lane marking sizes/colours.
 const ROAD_HEIGHT: float = 0.05
 const ROAD_COLOUR: Color = Color(0.36, 0.37, 0.4)
-const MARKING_WIDTH: float = 0.12
+const MARKING_WIDTH: float = 0.08
 const MARKING_THICKNESS: float = 0.01
 const MARKING_COLOUR: Color = Color(0.96, 0.9, 0.6)
-const KERB_WIDTH: float = 0.14
-const KERB_HEIGHT: float = 0.09
-const KERB_COLOUR: Color = Color(0.78, 0.78, 0.76)
+## Centre-line dash: length along the arm, and where it starts (from the
+## cell centre), so dashes of neighbouring cells read as one dashed line.
+const MARKING_DASH_LENGTH: float = 0.5
+const MARKING_DASH_START: float = 0.25
+
+## Road cross-section (cell-local, world units from the centre line; a cell
+## is [constant CELL_SIZE] = 2.0 wide): the carriageway (two lanes, cars
+## drive on the right) is [constant ROAD_CARRIAGEWAY_HALF_WIDTH] either side
+## of the centre line; the rest of the cell, out to the edge, is pavement.
+## So a sidewalk strip runs along every side of a road cell that is not
+## joined to another road, and a square of pavement sits in every corner.
+## [Walkways] (people) and data/ambient.json "cars.lane_offset" rely on
+## these numbers: keep lane_offset + half a car's width below the half width.
+const ROAD_CARRIAGEWAY_HALF_WIDTH: float = 0.6
+## Pavement: raised a little above the asphalt (its side reads as the kerb),
+## lighter paving colour, and a pale kerb stone along the carriageway edge.
+const SIDEWALK_RAISE: float = 0.025
+const SIDEWALK_COLOUR: Color = Color(0.71, 0.69, 0.65)
+const KERB_WIDTH: float = 0.05
+const KERB_COLOUR: Color = Color(0.86, 0.85, 0.82)
+## Where people walk: this far from the centre line, on the pavement. The
+## zebra crossings are centred on this line so a crossing joins up with
+## the pavement walk on both sides.
+const SIDEWALK_WALK_LINE: float = 0.83
+## Zebra crossings: depth along the traffic, stripe width and count across
+## the carriageway, colour. Junctions (3+ joined roads) get one on every
+## joined arm; a straight road can have one across its middle (mid-block).
+const CROSSING_DEPTH: float = 0.24
+const CROSSING_MID_DEPTH: float = 0.3
+const CROSSING_STRIPES: int = 5
+const CROSSING_STRIPE_WIDTH: float = 0.13
+const CROSSING_COLOUR: Color = Color(0.95, 0.95, 0.92)
 
 ## World direction of each road neighbour bit, in CityGrid.ROAD_* bit order
 ## (north = -z, east = +x, south = +z, west = -x).
@@ -293,23 +322,26 @@ static func create_room(cells: Vector2i, cell_size: float, wall_height: float) -
 
 ## A one-cell road piece that visually joins the neighbours in
 ## [param connections], a bit mask using [constant CityGrid.ROAD_NORTH] (-z),
-## ROAD_EAST (+x), ROAD_SOUTH (+z) and ROAD_WEST (-x). Lane markings run
-## towards each joined neighbour (so straights, corners and junctions look
-## different) and a kerb lines every side that is not joined. One merged
-## mesh ([method get_road_mesh]); roads cast no shadow.
-static func create_road_piece(connections: int) -> Node3D:
+## ROAD_EAST (+x), ROAD_SOUTH (+z) and ROAD_WEST (-x). The carriageway
+## (asphalt, [constant ROAD_CARRIAGEWAY_HALF_WIDTH]) runs towards each
+## joined neighbour with a dashed centre line; raised pavement lines every
+## side that is not joined and fills the corners. Junctions (3+ joined
+## sides) have a zebra crossing on every joined arm; with
+## [param mid_crossing] a straight piece has one across its middle.
+## One merged mesh ([method get_road_mesh]); roads cast no shadow.
+static func create_road_piece(connections: int, mid_crossing: bool = false) -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Road"
-	root.add_child(_merged_instance(get_road_mesh(connections), false))
+	root.add_child(_merged_instance(get_road_mesh(connections, mid_crossing), false))
 	return root
 
 
-## The merged mesh of a road piece for [param connections] (see
-## [method create_road_piece]); cached, at most 16 exist.
-static func get_road_mesh(connections: int) -> Mesh:
-	var key: String = "road|%d" % connections
+## The merged mesh of a road piece (see [method create_road_piece]); cached:
+## at most 16 masks + 2 mid-block crossing straights exist.
+static func get_road_mesh(connections: int, mid_crossing: bool = false) -> Mesh:
+	var key: String = "road|%d%s" % [connections, "|x" if mid_crossing else ""]
 	if not _merged_mesh_cache.has(key):
-		_merged_mesh_cache[key] = _road_parts(connections).commit()
+		_merged_mesh_cache[key] = _road_parts(connections, mid_crossing).commit()
 	return _merged_mesh_cache[key]
 
 
@@ -576,22 +608,99 @@ static func _add_road_slab(parts: MeshParts, colour: Color) -> void:
 	parts.add_box(Vector3(CELL_SIZE, ROAD_HEIGHT, CELL_SIZE), Vector3(0.0, ROAD_HEIGHT / 2.0, 0.0), colour)
 
 
-static func _road_parts(connections: int) -> MeshParts:
+## Asphalt slab, pavement (side strips + corner squares, never
+## overlapping, so no z-fighting), kerb stones, centre dashes, zebras.
+static func _road_parts(connections: int, mid_crossing: bool) -> MeshParts:
 	var parts: MeshParts = MeshParts.new()
 	_add_road_slab(parts, ROAD_COLOUR)
+	var joined: Array[bool] = []
+	for index: int in ROAD_SIDE_DIRECTIONS.size():
+		joined.append(connections & (1 << index) != 0)
+	_add_pavement(parts, joined)
+	var joined_count: int = joined.count(true)
 	var marking_y: float = ROAD_HEIGHT + MARKING_THICKNESS / 2.0
 	for index: int in ROAD_SIDE_DIRECTIONS.size():
+		if not joined[index]:
+			continue
 		var direction: Vector3 = ROAD_SIDE_DIRECTIONS[index]
-		var along_x: bool = absf(direction.x) > 0.0
-		if connections & (1 << index):
-			var half_length: float = CELL_SIZE / 4.0
-			var size: Vector3 = Vector3(half_length * 2.0, MARKING_THICKNESS, MARKING_WIDTH) if along_x else Vector3(MARKING_WIDTH, MARKING_THICKNESS, half_length * 2.0)
-			parts.add_box(size, direction * half_length + Vector3.UP * marking_y, MARKING_COLOUR)
+		if joined_count >= 3:
+			_add_zebra(parts, direction, SIDEWALK_WALK_LINE, CROSSING_DEPTH)
 		else:
-			var kerb_size: Vector3 = Vector3(KERB_WIDTH, KERB_HEIGHT, CELL_SIZE) if along_x else Vector3(CELL_SIZE, KERB_HEIGHT, KERB_WIDTH)
-			parts.add_box(kerb_size, direction * (CELL_SIZE - KERB_WIDTH) / 2.0 + Vector3.UP * KERB_HEIGHT / 2.0, KERB_COLOUR)
-	parts.add_box(Vector3(MARKING_WIDTH, MARKING_THICKNESS, MARKING_WIDTH), Vector3.UP * marking_y, MARKING_COLOUR)
+			var dash_centre: float = MARKING_DASH_START + MARKING_DASH_LENGTH / 2.0
+			parts.add_box(_along(direction, MARKING_DASH_LENGTH, MARKING_WIDTH, MARKING_THICKNESS),
+				direction * dash_centre + Vector3.UP * marking_y, MARKING_COLOUR)
+	if mid_crossing and joined_count == 2:
+		for index: int in ROAD_SIDE_DIRECTIONS.size():
+			if joined[index]:
+				_add_zebra(parts, ROAD_SIDE_DIRECTIONS[index], 0.0, CROSSING_MID_DEPTH)
+				break
 	return parts
+
+
+## Pavement of a road cell whose sides are [param joined] (N, E, S, W).
+## East/west strips run the full cell length; north/south strips fill
+## between them; corner squares only where neither strip covers them.
+static func _add_pavement(parts: MeshParts, joined: Array[bool]) -> void:
+	var half: float = CELL_SIZE / 2.0
+	var inner: float = ROAD_CARRIAGEWAY_HALF_WIDTH
+	var top: float = ROAD_HEIGHT + SIDEWALK_RAISE
+	var y: float = ROAD_HEIGHT + SIDEWALK_RAISE / 2.0
+	var east_west: Array[float] = [1.0, -1.0]
+	var north_south: Array[float] = [-1.0, 1.0]
+	var has_strip_x: Dictionary = {1.0: not joined[1], -1.0: not joined[3]}
+	var has_strip_z: Dictionary = {-1.0: not joined[0], 1.0: not joined[2]}
+	for sx: float in east_west:
+		if has_strip_x[sx]:
+			_add_flat(parts, Rect2(minf(sx * inner, sx * half), -half, half - inner, CELL_SIZE), y, SIDEWALK_RAISE, SIDEWALK_COLOUR)
+			# Kerb stone along the carriageway edge (where asphalt meets it).
+			var z_from: float = -half if joined[0] else -inner
+			var z_to: float = half if joined[2] else inner
+			var kerb_x: float = sx * inner if sx > 0.0 else sx * inner - KERB_WIDTH
+			_add_flat(parts, Rect2(kerb_x, z_from, KERB_WIDTH, z_to - z_from), top, MARKING_THICKNESS, KERB_COLOUR)
+	for sz: float in north_south:
+		if has_strip_z[sz]:
+			var x_from: float = -inner if has_strip_x[-1.0] else -half
+			var x_to: float = inner if has_strip_x[1.0] else half
+			_add_flat(parts, Rect2(x_from, minf(sz * inner, sz * half), x_to - x_from, half - inner), y, SIDEWALK_RAISE, SIDEWALK_COLOUR)
+			var kerb_from: float = -half if joined[3] else -inner
+			var kerb_to: float = half if joined[1] else inner
+			var kerb_z: float = sz * inner if sz > 0.0 else sz * inner - KERB_WIDTH
+			_add_flat(parts, Rect2(kerb_from, kerb_z, kerb_to - kerb_from, KERB_WIDTH), top, MARKING_THICKNESS, KERB_COLOUR)
+	for sx: float in east_west:
+		for sz: float in north_south:
+			if has_strip_x[sx] or has_strip_z[sz]:
+				continue
+			# Both sides joined: a pavement square in the corner between two arms.
+			var corner: Rect2 = Rect2(minf(sx * inner, sx * half), minf(sz * inner, sz * half), half - inner, half - inner)
+			_add_flat(parts, corner, y, SIDEWALK_RAISE, SIDEWALK_COLOUR)
+			var kerb_x: float = sx * inner if sx > 0.0 else sx * inner - KERB_WIDTH
+			var kerb_z: float = sz * inner if sz > 0.0 else sz * inner - KERB_WIDTH
+			_add_flat(parts, Rect2(kerb_x, corner.position.y, KERB_WIDTH, corner.size.y), top, MARKING_THICKNESS, KERB_COLOUR)
+			_add_flat(parts, Rect2(corner.position.x, kerb_z, corner.size.x, KERB_WIDTH), top, MARKING_THICKNESS, KERB_COLOUR)
+
+
+## Zebra stripes across the arm towards [param direction], centred
+## [param distance] from the cell centre, [param depth] along the traffic.
+static func _add_zebra(parts: MeshParts, direction: Vector3, distance: float, depth: float) -> void:
+	var across: Vector3 = Vector3(-direction.z, 0.0, direction.x)
+	var spacing: float = ROAD_CARRIAGEWAY_HALF_WIDTH * 2.0 / CROSSING_STRIPES
+	var y: float = ROAD_HEIGHT + MARKING_THICKNESS / 2.0
+	for stripe: int in CROSSING_STRIPES:
+		var lateral: float = -ROAD_CARRIAGEWAY_HALF_WIDTH + spacing * (stripe + 0.5)
+		parts.add_box(_along(direction, depth, CROSSING_STRIPE_WIDTH, MARKING_THICKNESS),
+			direction * distance + across * lateral + Vector3.UP * y, CROSSING_COLOUR)
+
+
+## Box size [param length] along [param direction] (x or z), [param width] across.
+static func _along(direction: Vector3, length: float, width: float, thickness: float) -> Vector3:
+	return Vector3(length, thickness, width) if absf(direction.x) > 0.0 else Vector3(width, thickness, length)
+
+
+## A flat box covering [param area] (x, z in the cell), [param height]
+## thick, centred at height [param y_centre].
+static func _add_flat(parts: MeshParts, area: Rect2, y_centre: float, height: float, colour: Color) -> void:
+	var centre: Vector2 = area.get_center()
+	parts.add_box(Vector3(area.size.x, height, area.size.y), Vector3(centre.x, y_centre, centre.y), colour)
 
 
 ## Checkerboard top (one quad per cell) plus the four edge faces, so the
@@ -697,19 +806,26 @@ static func create_townsperson_mesh(body_colour: Color, hair_colour: Color = Col
 	return _merged_mesh_cache[key]
 
 
+## Width (side to side, world units) of a vehicle style, before scaling.
+static func get_vehicle_width(style: String) -> float:
+	match style:
+		VEHICLE_VAN, VEHICLE_BUS:
+			# A bus is no wider than a van: two must pass in the two lanes.
+			return 0.52
+	return 0.5
+
+
 static func _vehicle_parts(style: String, body: Color) -> MeshParts:
 	var parts: MeshParts = MeshParts.new()
 	var length: float = get_vehicle_length(style)
-	var width: float = 0.5
+	var width: float = get_vehicle_width(style)
 	match style:
 		VEHICLE_VAN:
-			width = 0.52
 			parts.add_box(Vector3(width, 0.42, length), Vector3(0.0, 0.32, 0.0), body)
 			parts.add_box(Vector3(width - 0.06, 0.16, 0.04), Vector3(0.0, 0.43, length / 2.0), GLASS_COLOUR)
 			parts.add_box(Vector3(width + 0.01, 0.13, length * 0.35), Vector3(0.0, 0.43, length * 0.22), GLASS_COLOUR)
 			parts.add_box(Vector3(width + 0.01, 0.06, length * 0.9), Vector3(0.0, 0.24, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN))
 		VEHICLE_BUS:
-			width = 0.56
 			parts.add_box(Vector3(width, 0.5, length), Vector3(0.0, 0.37, 0.0), body)
 			parts.add_box(Vector3(width + 0.01, 0.14, length * 0.84), Vector3(0.0, 0.47, -0.03), GLASS_COLOUR)
 			parts.add_box(Vector3(width - 0.06, 0.2, 0.04), Vector3(0.0, 0.45, length / 2.0), GLASS_COLOUR)

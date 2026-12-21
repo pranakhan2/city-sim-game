@@ -5,8 +5,10 @@
 ## townsfolk ([PedestrianCrowd]) they are persistent people you can meet:
 ## they wear a small name tag, can be tapped, and spend their time at the
 ## town's social places (data/family.json "neighbours.social_places") -
-## walking the roads from one to the next ([method CityMap.find_path]) and
-## lingering by the door a while ([code]stay_seconds[/code]). That is where
+## walking the pavement from one to the next (reachable by road,
+## [method CityMap.find_path]; the walk is a [WalkRoute] from
+## [method CityMap.get_walkways], crossing at zebras) and lingering on the
+## pavement by the door a while ([code]stay_seconds[/code]). That is where
 ## household members meet them (the controller checks who is where).
 ##
 ## [method hold] keeps them where they are a little longer, so someone
@@ -26,13 +28,15 @@ const CHARACTER_SCALE: float = 1.35
 const RETRY_SECONDS: float = 3.0
 
 ## Where they stand at a place: this share of a cell in front of the
-## door, plus a sideways offset per neighbour so a crowd doesn't overlap.
-const STAND_DEPTH: float = 0.3
-const STAND_SPREAD: float = 0.22
+## door (on the pavement strip, the outer 0.2 cells of the road cell), plus
+## a sideways offset per neighbour so a crowd doesn't overlap.
+const STAND_DEPTH: float = 0.08
+const STAND_SPREAD: float = 0.2
 const STAND_SLOTS: int = 4
 
-## A waypoint counts as reached within this distance.
-const ARRIVE_DISTANCE: float = 0.05
+## Each neighbour walks a little further out on the pavement by slot.
+const LATERAL_STEP: float = 0.02
+const LATERAL_SLOTS: int = 3
 
 ## Walking bob and turning.
 const BOB_HEIGHT: float = 0.05
@@ -41,10 +45,10 @@ const TURN_SPEED: float = 9.0
 
 ## Name tag: lift above the head, look.
 const TAG_LIFT: float = 0.25
-## Extra lift per slot (cycling over TAG_STAGGER_STEPS), so the tags of
-## neighbours standing together at a place don't print over each other.
-const TAG_STAGGER: float = 0.22
-const TAG_STAGGER_STEPS: int = 3
+## Tags of neighbours standing together at a place are stacked (see
+## [method set_tag_stack]): each step lifts the tag this many tag pixels
+## (a line and a bit; tags keep their on-screen size, so this does too).
+const TAG_STACK_PIXELS: float = 30.0
 const TAG_FONT_SIZE: int = 26
 const TAG_OUTLINE_SIZE: int = 12
 const TAG_PIXEL_SIZE: float = 0.0013
@@ -70,7 +74,7 @@ var _figure: Node3D
 var _tag: Label3D
 var _state: State = State.HIDDEN
 var _timer: float = 0.0
-var _waypoints: Array[Vector3] = []
+var _route: WalkRoute
 ## The social place they are at or heading to ({} if none).
 var _place: Dictionary = {}
 var _clock: float = 0.0
@@ -159,6 +163,12 @@ func set_tag(known: bool, colour: Color) -> void:
 	_tag.modulate = colour if known else UNMET_TAG_COLOUR
 
 
+## Lifts the name tag [param level] lines up, so the tags of several
+## neighbours at one place stack instead of printing over each other (the
+## controller hands out levels per place; 0 = just above the head).
+func set_tag_stack(level: int) -> void:
+	_tag.offset = Vector2(0.0, TAG_STACK_PIXELS * level)
+
 
 # --- Behaviour -----------------------------------------------------------------------
 
@@ -198,37 +208,40 @@ func _go_somewhere_else() -> void:
 			route = _map.find_path(start, _map.get_building_entrance_cell(next))
 		if route.is_empty():
 			continue
+		if not _set_route(next):
+			continue
 		_place = next
-		_set_route(route)
 		_state = State.WALKING
 		return
 	# Nowhere else reachable: linger a while longer.
 	_arrive_at_place(false)
 
 
-func _set_route(route: Array[Vector2i]) -> void:
-	_waypoints.clear()
-	for cell: Vector2i in route:
-		_waypoints.append(_map.cell_to_world(cell))
-	_waypoints.append(_stand_point(_place))
+## Plans the pavement walk from here to [param place]'s door. False if
+## the pavement has no way there.
+func _set_route(place: Dictionary) -> bool:
+	var lateral: float = LATERAL_STEP * (_slot % LATERAL_SLOTS)
+	var route: WalkRoute = _map.get_walkways().route_to_point(global_position, _stand_point(place), lateral)
+	if not route.is_valid():
+		Walkways.stats["fallback_routes"] = int(Walkways.stats["fallback_routes"]) + 1
+		return false
+	_route = route
+	return true
 
 
 func _walk(delta: float) -> void:
-	if _waypoints.is_empty():
+	if _route == null or _route.is_finished():
 		_arrive_at_place(false)
 		return
-	var target: Vector3 = _waypoints[0]
-	var to_target: Vector3 = target - global_position
-	to_target.y = 0.0
 	var speed: float = float(_settings.get("walk_speed", DEFAULT_WALK_SPEED)) * _stages.get_walk_speed(person.stage)
-	if to_target.length() <= maxf(speed * delta, ARRIVE_DISTANCE):
-		global_position = Vector3(target.x, 0.0, target.z)
-		_waypoints.remove_at(0)
-	else:
-		global_position += to_target.normalized() * speed * delta
-		_heading = lerp_angle(_heading, atan2(to_target.x, to_target.z), 1.0 - exp(-TURN_SPEED * delta))
+	var before: Vector3 = global_position
+	global_position = _route.advance(global_position, speed * delta, delta, _map.get_walkways(), Engine.get_process_frames())
+	var moved: Vector3 = global_position - before
+	var facing: Vector3 = moved if moved.length() > 0.0001 else _route.get_target() - global_position
+	if facing.length() > 0.01:
+		_heading = lerp_angle(_heading, atan2(facing.x, facing.z), 1.0 - exp(-TURN_SPEED * delta))
 		_figure.rotation.y = _heading
-	_figure.position.y = absf(sin(_clock * BOB_STEPS_PER_SECOND * PI)) * BOB_HEIGHT
+	_figure.position.y = absf(sin(_clock * BOB_STEPS_PER_SECOND * PI)) * BOB_HEIGHT if moved.length() > 0.0001 else 0.0
 
 
 func _arrive_at_place(snap: bool) -> void:
@@ -250,7 +263,7 @@ func _arrive_at_place(snap: bool) -> void:
 func _hide_for_now() -> void:
 	_state = State.HIDDEN
 	_place = {}
-	_waypoints.clear()
+	_route = null
 	visible = false
 	_timer = RETRY_SECONDS
 
@@ -271,12 +284,23 @@ func _on_map_changed() -> void:
 		# Their place was moved or removed: start again somewhere else.
 		_start_somewhere()
 	elif _state == State.WALKING:
-		var start: Vector2i = _map.world_to_cell(global_position)
-		var route: Array[Vector2i] = _map.find_path(start, _map.get_building_entrance_cell(_place)) if _map.is_road(start) else []
-		if route.is_empty():
+		# Re-plan on the new pavements (crossings may have moved).
+		var start: Vector2i = _nearest_road(global_position)
+		var reachable: bool = start != CityGrid.NO_CELL \
+			and not _map.find_path(start, _map.get_building_entrance_cell(_place)).is_empty()
+		if not reachable or not _set_route(_place):
 			_start_somewhere()
-		else:
-			_set_route(route)
+
+
+## The road cell under [param world_position] or next to it (NO_CELL if none).
+func _nearest_road(world_position: Vector3) -> Vector2i:
+	var cell: Vector2i = _map.world_to_cell(world_position)
+	if _map.is_road(cell):
+		return cell
+	for offset: Vector2i in CityGrid.NEIGHBOUR_OFFSETS:
+		if _map.is_road(cell + offset):
+			return cell + offset
+	return CityGrid.NO_CELL
 
 
 func _create_tag() -> Label3D:
@@ -292,7 +316,7 @@ func _create_tag() -> Label3D:
 	label.render_priority = TAG_RENDER_PRIORITY
 	label.outline_render_priority = TAG_RENDER_PRIORITY - 1
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	label.position = Vector3.UP * (get_pick_height() + TAG_LIFT + TAG_STAGGER * (_slot % TAG_STAGGER_STEPS))
+	label.position = Vector3.UP * (get_pick_height() + TAG_LIFT)
 	label.text = UNMET_TAG
 	label.modulate = UNMET_TAG_COLOUR
 	return label

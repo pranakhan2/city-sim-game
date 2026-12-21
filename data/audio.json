@@ -6,7 +6,7 @@
 
 	"polyphony": 14,
 	"defaults": {
-		"volume_db": -6.0,
+		"volume_db": -3.0,
 		"pitch_variance": 0.03,
 		"min_interval": 0.04,
 		"max_instances": 3
@@ -30,67 +30,139 @@
 	"back_button_words": ["Back", "Close", "Cancel", "Resume", "Keep my town", "Not now", "Done"],
 
 	"sfx": {
-		"ui_tap": {"file": "ui_tap.wav", "volume_db": -10.0, "pitch_variance": 0.05, "min_interval": 0.03, "suppressed_by": ["ui_back", "panel_open", "purchase_failed"]},
-		"ui_back": {"file": "ui_back.wav", "volume_db": -10.0, "pitch_variance": 0.04},
-		"panel_open": {"file": "panel_open.wav", "volume_db": -12.0, "min_interval": 0.15},
-		"purchase": {"file": "purchase.wav", "volume_db": -6.0, "min_interval": 0.1, "suppressed_by": ["place_building", "need_restored"]},
-		"purchase_failed": {"file": "purchase_failed.wav", "volume_db": -6.0, "min_interval": 0.3},
-		"place_building": {"file": "place_building.wav", "volume_db": -4.0, "pitch_variance": 0.05, "min_interval": 0.08},
-		"bulldoze": {"file": "bulldoze.wav", "volume_db": -5.0, "min_interval": 0.15, "suppressed_by": ["place_building"]},
-		"level_up": {"file": "level_up.wav", "volume_db": -3.0, "pitch_variance": 0.0, "min_interval": 1.0, "max_instances": 1, "delay": 0.35},
-		"coins": {"file": "coins.wav", "volume_db": -8.0, "min_interval": 0.12, "suppressed_by": ["bulldoze", "round_end", "place_building"]},
-		"star_earned": {"file": "star_earned.wav", "volume_db": -5.0, "pitch_variance": 0.0, "min_interval": 0.1},
-		"round_start": {"file": "round_start.wav", "volume_db": -6.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
-		"round_end": {"file": "round_end.wav", "volume_db": -4.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
+		"ui_tap": {"file": "ui_tap.wav", "volume_db": -7.0, "pitch_variance": 0.05, "min_interval": 0.03, "suppressed_by": ["ui_back", "panel_open", "purchase_failed"]},
+		"ui_back": {"file": "ui_back.wav", "volume_db": -7.0, "pitch_variance": 0.04},
+		"panel_open": {"file": "panel_open.wav", "volume_db": -9.0, "min_interval": 0.15},
+		"purchase": {"file": "purchase.wav", "volume_db": -3.0, "min_interval": 0.1, "suppressed_by": ["place_building", "need_restored"]},
+		"purchase_failed": {"file": "purchase_failed.wav", "volume_db": -3.0, "min_interval": 0.3},
+		"place_building": {"file": "place_building.wav", "volume_db": -1.0, "pitch_variance": 0.05, "min_interval": 0.08},
+		"bulldoze": {"file": "bulldoze.wav", "volume_db": -2.0, "min_interval": 0.15, "suppressed_by": ["place_building"]},
+		"level_up": {"file": "level_up.wav", "volume_db": 0.0, "pitch_variance": 0.0, "min_interval": 1.0, "max_instances": 1, "delay": 0.35},
+		"coins": {"file": "coins.wav", "volume_db": -5.0, "min_interval": 0.12, "suppressed_by": ["bulldoze", "round_end", "place_building"]},
+		"star_earned": {"file": "star_earned.wav", "volume_db": -2.0, "pitch_variance": 0.0, "min_interval": 0.1},
+		"round_start": {"file": "round_start.wav", "volume_db": -3.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
+		"round_end": {"file": "round_end.wav", "volume_db": -1.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
 
-		"swap": {"file": "swap.wav", "volume_db": -9.0, "pitch_variance": 0.06},
-		"match_pop": {"file": "match_pop.wav", "volume_db": -6.0, "pitch_variance": 0.02, "min_interval": 0.06},
-		"invalid_move": {"file": "invalid_move.wav", "volume_db": -7.0, "min_interval": 0.2},
+		"swap": {"file": "swap.wav", "volume_db": -6.0, "pitch_variance": 0.06},
+		"match_pop": {"file": "match_pop.wav", "volume_db": -3.0, "pitch_variance": 0.02, "min_interval": 0.06},
+		"invalid_move": {"file": "invalid_move.wav", "volume_db": -4.0, "min_interval": 0.2},
 
-		"card_flip": {"file": "card_flip.wav", "volume_db": -8.0, "pitch_variance": 0.08, "min_interval": 0.05},
-		"pair_matched": {"file": "pair_matched.wav", "volume_db": -6.0, "pitch_variance": 0.0, "min_interval": 0.1},
-		"mismatch": {"file": "mismatch.wav", "volume_db": -9.0, "min_interval": 0.2},
+		"card_flip": {"file": "card_flip.wav", "volume_db": -5.0, "pitch_variance": 0.08, "min_interval": 0.05},
+		"pair_matched": {"file": "pair_matched.wav", "volume_db": -3.0, "pitch_variance": 0.0, "min_interval": 0.1},
+		"mismatch": {"file": "mismatch.wav", "volume_db": -6.0, "min_interval": 0.2},
 
-		"merge": {"file": "merge.wav", "volume_db": -6.0, "pitch_variance": 0.0, "min_interval": 0.05},
-		"item_spawn": {"file": "item_spawn.wav", "volume_db": -10.0, "pitch_variance": 0.08, "min_interval": 0.05},
-		"order_delivered": {"file": "order_delivered.wav", "volume_db": -5.0, "pitch_variance": 0.0, "min_interval": 0.15},
-		"order_expired": {"file": "order_expired.wav", "volume_db": -10.0, "min_interval": 0.3},
+		"merge": {"file": "merge.wav", "volume_db": -3.0, "pitch_variance": 0.0, "min_interval": 0.05},
+		"item_spawn": {"file": "item_spawn.wav", "volume_db": -7.0, "pitch_variance": 0.08, "min_interval": 0.05},
+		"order_delivered": {"file": "order_delivered.wav", "volume_db": -2.0, "pitch_variance": 0.0, "min_interval": 0.15},
+		"order_expired": {"file": "order_expired.wav", "volume_db": -7.0, "min_interval": 0.3},
 
-		"sort_correct": {"file": "sort_correct.wav", "volume_db": -7.0, "pitch_variance": 0.0, "min_interval": 0.05},
-		"sort_wrong": {"file": "sort_wrong.wav", "volume_db": -7.0, "min_interval": 0.12},
+		"sort_correct": {"file": "sort_correct.wav", "volume_db": -4.0, "pitch_variance": 0.0, "min_interval": 0.05},
+		"sort_wrong": {"file": "sort_wrong.wav", "volume_db": -4.0, "min_interval": 0.12},
 
-		"piece_pickup": {"file": "piece_pickup.wav", "volume_db": -12.0, "pitch_variance": 0.06},
-		"piece_placed": {"file": "piece_placed.wav", "volume_db": -6.0, "pitch_variance": 0.06},
-		"line_clear": {"file": "line_clear.wav", "volume_db": -5.0, "pitch_variance": 0.0, "min_interval": 0.1},
-		"board_cleared": {"file": "board_cleared.wav", "volume_db": -4.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
-		"timer_tick": {"file": "timer_tick.wav", "volume_db": -12.0, "pitch_variance": 0.0, "min_interval": 0.4, "max_instances": 1},
+		"piece_pickup": {"file": "piece_pickup.wav", "volume_db": -9.0, "pitch_variance": 0.06},
+		"piece_placed": {"file": "piece_placed.wav", "volume_db": -3.0, "pitch_variance": 0.06},
+		"line_clear": {"file": "line_clear.wav", "volume_db": -2.0, "pitch_variance": 0.0, "min_interval": 0.1},
+		"board_cleared": {"file": "board_cleared.wav", "volume_db": -1.0, "pitch_variance": 0.0, "min_interval": 0.5, "max_instances": 1},
+		"timer_tick": {"file": "timer_tick.wav", "volume_db": -9.0, "pitch_variance": 0.0, "min_interval": 0.4, "max_instances": 1},
 
-		"need_restored": {"file": "need_restored.wav", "volume_db": -8.0, "pitch_variance": 0.04, "min_interval": 0.6},
-		"member_selected": {"file": "member_selected.wav", "volume_db": -8.0, "pitch_variance": 0.06, "min_interval": 0.1}
+		"need_restored": {"file": "need_restored.wav", "volume_db": -5.0, "pitch_variance": 0.04, "min_interval": 0.6},
+		"member_selected": {"file": "member_selected.wav", "volume_db": -5.0, "pitch_variance": 0.06, "min_interval": 0.1}
 	},
 
 	"music": {
-		"_comment": "Each track is a set of layers that loop independently (different lengths in bars, same tempo) - see tools/audio/music_composer.gd. bpm and beats_per_bar are read by the generator AND by AudioManager (which starts every layer on a random bar), so change them only together with re-running the generator.",
+		"_comment": "The music is composed live by MusicDeck (core/audio/music_deck.gd) from short instrument samples (generated by tools/audio/music_composer.gd into music_folder) - nothing loops, so it never repeats and works the same on the web. A track: bpm, beats_per_bar, chords (bass note + tones, MIDI) that change every bars_per_chord bars, and voices. Every voice has samples [{file, note: the MIDI pitch it was rendered at}] (the nearest is re-pitched), volume_db and volume_variance_db (random, downwards). Modes: chord (all chord tones at at_beats - beats counted within the chord; chance per hit), roll (the same, tones step_beats apart), bass (chord bass at at_beats + intervals), melody (random walk over scale with max_step; rhythms = list of per-bar beat cells, or slots_per_bar with note_chance x downbeat_weight / offbeat_weight, quieter every sparse_every_bars; rest_bar_chance; echo_chance of a note echo_semitones away echo_beats later), bells (chance_per_beat of a note from notes, echo_chance), pattern (bars: list of bars cycling, each a list of [beat, sample index, dB offset]).",
 		"crossfade_seconds": 2.5,
 		"first_fade_in_seconds": 4.0,
 		"scene_tracks": {"default": "town", "minigame": "games"},
 		"tracks": {
 			"town": {
-				"bpm": 72.0,
+				"bpm": 70.0,
 				"beats_per_bar": 4,
-				"layers": [
-					{"file": "town_pad.wav", "volume_db": -9.0},
-					{"file": "town_melody.wav", "volume_db": -11.0},
-					{"file": "town_chimes.wav", "volume_db": -15.0}
+				"bars_per_chord": 2,
+				"chords": [
+					{"bass": 48, "tones": [60, 64, 67, 74]},
+					{"bass": 45, "tones": [60, 64, 67, 69]},
+					{"bass": 41, "tones": [57, 60, 64, 65]},
+					{"bass": 43, "tones": [59, 62, 64, 67]}
+				],
+				"voices": [
+					{"name": "pad", "mode": "chord", "at_beats": [0.0], "volume_db": -19.0,
+						"samples": [{"file": "music_pad_town_low.wav", "note": 60}, {"file": "music_pad_town_high.wav", "note": 69}]},
+					{"name": "bass", "mode": "bass", "at_beats": [0.0, 6.0], "intervals": [0, 7], "volume_db": -11.0, "volume_variance_db": 3.0,
+						"samples": [{"file": "music_bass.wav", "note": 48}]},
+					{"name": "rolled chord", "mode": "roll", "at_beats": [5.0], "step_beats": 0.12, "chance": 0.6, "volume_db": -21.0, "volume_variance_db": 3.0,
+						"samples": [{"file": "music_pluck.wav", "note": 72}]},
+					{"name": "melody", "mode": "melody", "scale": [67, 69, 72, 74, 76, 79, 81, 84, 86, 88], "max_step": 2,
+						"rhythms": [[0.0, 2.0], [0.0], [0.5, 3.0], [], [0.0, 3.0], [0.0, 1.5, 2.0], [1.0], [], [2.0]],
+						"rest_bar_chance": 0.2, "echo_chance": 0.2, "echo_beats": 1.0, "echo_semitones": -12,
+						"volume_db": -13.0, "volume_variance_db": 5.0,
+						"samples": [{"file": "music_pluck.wav", "note": 72}]},
+					{"name": "bells", "mode": "bells", "notes": [74, 76, 79, 81, 84, 86, 88, 91], "chance_per_beat": 0.05, "echo_chance": 0.3,
+						"volume_db": -17.0, "volume_variance_db": 5.0,
+						"samples": [{"file": "music_bell.wav", "note": 84}]}
 				]
 			},
 			"games": {
 				"bpm": 100.0,
 				"beats_per_bar": 4,
-				"layers": [
-					{"file": "games_pad.wav", "volume_db": -10.0},
-					{"file": "games_melody.wav", "volume_db": -11.0},
-					{"file": "games_perc.wav", "volume_db": -14.0}
+				"bars_per_chord": 2,
+				"chords": [
+					{"bass": 48, "tones": [60, 64, 67]},
+					{"bass": 45, "tones": [57, 60, 64]},
+					{"bass": 41, "tones": [57, 60, 65]},
+					{"bass": 43, "tones": [55, 59, 62]}
+				],
+				"voices": [
+					{"name": "pad", "mode": "chord", "at_beats": [0.0], "volume_db": -24.0,
+						"samples": [{"file": "music_pad_games.wav", "note": 60}]},
+					{"name": "stabs", "mode": "chord", "at_beats": [0.0, 1.5, 2.5, 4.0, 5.5, 6.5], "volume_db": -20.0, "volume_variance_db": 2.0,
+						"samples": [{"file": "music_stab.wav", "note": 60}]},
+					{"name": "bass", "mode": "bass", "at_beats": [0.0, 2.0, 4.0, 6.0], "intervals": [0, 7, 0, 7], "volume_db": -11.0, "volume_variance_db": 2.0,
+						"samples": [{"file": "music_bass_short.wav", "note": 48}]},
+					{"name": "melody", "mode": "melody", "scale": [72, 74, 76, 79, 81, 84, 86, 88], "max_step": 2,
+						"slots_per_bar": 8, "note_chance": 0.42, "downbeat_weight": 1.4, "offbeat_weight": 0.7, "sparse_every_bars": 4, "sparse_factor": 0.5,
+						"volume_db": -12.0, "volume_variance_db": 3.0,
+						"samples": [{"file": "music_pluck_short.wav", "note": 72}]},
+					{"name": "percussion", "mode": "pattern", "volume_db": -15.0, "volume_variance_db": 1.5,
+						"samples": [{"file": "music_kick.wav", "note": 60}, {"file": "music_shaker.wav", "note": 60}, {"file": "music_block.wav", "note": 60}],
+						"bars": [[[0.0, 0, 0.0], [2.0, 0, 0.0], [0.0, 1, -13.0], [0.5, 1, -6.0], [1.0, 1, -13.0], [1.5, 1, -6.0], [2.0, 1, -13.0], [2.5, 1, -6.0], [3.0, 1, -13.0], [3.5, 1, -6.0]], [[0.0, 0, 0.0], [2.0, 0, 0.0], [0.0, 1, -13.0], [0.5, 1, -6.0], [1.0, 1, -13.0], [1.5, 1, -6.0], [2.0, 1, -13.0], [2.5, 1, -6.0], [3.0, 1, -13.0], [3.5, 1, -6.0], [3.5, 2, -4.0]], [[0.0, 0, 0.0], [2.0, 0, 0.0], [0.0, 1, -13.0], [0.5, 1, -6.0], [1.0, 1, -13.0], [1.5, 1, -6.0], [2.0, 1, -13.0], [2.5, 1, -6.0], [3.0, 1, -13.0], [3.5, 1, -6.0]], [[0.0, 0, 0.0], [2.0, 0, 0.0], [0.0, 1, -13.0], [0.25, 1, -13.0], [0.5, 1, -6.0], [0.75, 1, -13.0], [1.0, 1, -13.0], [1.25, 1, -13.0], [1.5, 1, -6.0], [1.75, 1, -13.0], [2.0, 1, -13.0], [2.25, 1, -13.0], [2.5, 1, -6.0], [2.75, 1, -13.0], [3.0, 1, -13.0], [3.25, 1, -13.0], [3.5, 1, -6.0], [3.75, 1, -13.0], [3.5, 2, -4.0]]]}
+				]
+			}
+		}
+	},
+
+	"ambience": {
+		"_comment": "Quiet procedural ambience (core/audio/ambience_player.gd), on its own 'Ambience' bus which follows the Sound effects slider plus level_db. Files are generated by tools/audio/generate_audio.gd into core/audio/ambience/. scene_soundscapes maps a scene to a soundscape; scenes not listed (the mini-games) have no ambience. A soundscape has looping 'beds' (volume_db; or volume_db_min..volume_db_max following the city level up to level_for_max) and 'events': one-shots scattered at random every interval [min, max] seconds, each event a run of run [min, max] sounds run_gap seconds apart (files picked at random, or in turn with alternate), with pitch_variance. 'traffic' plays a soft car pass when a car comes within radius world units (a cell is 2) of the point the camera looks at, at most every min_interval seconds, quieter the further out the camera is (reference_distance = full volume).",
+		"folder": "res://core/audio/ambience/",
+		"level_db": 4.0,
+		"fade_seconds": 2.5,
+		"scene_soundscapes": {
+			"res://ui/main_menu/main_menu.tscn": "menu",
+			"res://city/city.tscn": "city",
+			"res://home/home.tscn": "home"
+		},
+		"soundscapes": {
+			"menu": {
+				"beds": [{"file": "amb_breeze.wav", "volume_db": -22.0}],
+				"events": [
+					{"files": ["amb_bird_1.wav", "amb_bird_2.wav", "amb_bird_3.wav"], "volume_db": -20.0, "interval": [5.0, 14.0], "run": [1, 2], "run_gap": 0.5, "pitch_variance": 0.08}
+				]
+			},
+			"city": {
+				"beds": [
+					{"file": "amb_breeze.wav", "volume_db": -24.0},
+					{"file": "amb_town.wav", "volume_db_min": -38.0, "volume_db_max": -24.0, "level_for_max": 10}
+				],
+				"events": [
+					{"files": ["amb_bird_1.wav", "amb_bird_2.wav", "amb_bird_3.wav"], "volume_db": -21.0, "interval": [4.0, 12.0], "run": [1, 3], "run_gap": 0.45, "pitch_variance": 0.08}
+				],
+				"traffic": {"file": "amb_car_pass.wav", "volume_db": -20.0, "radius": 5.0, "min_interval": 2.5, "check_interval": 0.25, "reference_distance": 14.0, "pitch_variance": 0.08}
+			},
+			"home": {
+				"beds": [{"file": "amb_room.wav", "volume_db": -30.0}],
+				"events": [
+					{"files": ["amb_clock_tick.wav", "amb_clock_tock.wav"], "alternate": true, "volume_db": -24.0, "interval": [15.0, 35.0], "run": [6, 12], "run_gap": 1.0, "pitch_variance": 0.0},
+					{"files": ["amb_bird_1.wav", "amb_bird_2.wav", "amb_bird_3.wav"], "volume_db": -32.0, "interval": [10.0, 28.0], "run": [1, 2], "run_gap": 0.5, "pitch_variance": 0.08}
 				]
 			}
 		}

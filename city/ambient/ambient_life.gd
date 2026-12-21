@@ -41,10 +41,13 @@ var _refresh_queued: bool = false
 
 
 ## Starts the ambient life over [param city_map]. [param people_source]
-## returns the family's world positions (Array[Vector3]) so cars give way
-## to them too; it may be an empty Callable.
+## returns the household's and neighbours' world positions
+## (Array[Vector3]) for [method get_people_positions] (tools); it may be an
+## empty Callable. Cars don't need it: everyone on foot keeps to the
+## pavement and claims zebra crossings through [method CityMap.get_walkways].
 func setup(city_map: CityMap, people_source: Callable = Callable()) -> void:
 	_city_map = city_map
+	add_to_group(&"ambient_life")  # AudioManager's ambience finds the cars here (AmbiencePlayer).
 	_people_source = people_source
 	_settings = GameData.get_table(AMBIENT_TABLE)
 	_enabled = bool(_settings.get("enabled", true))
@@ -99,14 +102,24 @@ func get_pedestrian_positions() -> Array[Vector3]:
 	return _crowd.get_positions()
 
 
+## Everyone on foot: townsfolk plus the household and neighbours (tools).
+func get_people_positions() -> Array[Vector3]:
+	var people: Array[Vector3] = _crowd.get_positions()
+	if _people_source.is_valid():
+		people.append_array(_people_source.call())
+	return people
+
+
+## Every car's footprint (see [method CarTraffic.get_footprints]; tools).
+func get_car_footprints() -> Array[Dictionary]:
+	return _traffic.get_footprints()
+
+
 func _process(delta: float) -> void:
 	if not _enabled:
 		return
 	_crowd.step(delta)
-	var people: Array[Vector3] = _crowd.get_positions()
-	if _people_source.is_valid():
-		people.append_array(_people_source.call())
-	_traffic.step(delta, people)
+	_traffic.step(delta)
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_timer = float(_settings.get("spawn_interval_seconds", DEFAULT_SPAWN_INTERVAL))
@@ -150,8 +163,9 @@ func _queue_refresh() -> void:
 func _refresh() -> void:
 	_refresh_queued = false
 	var lanes: RoadLanes = RoadLanes.from_grid(_city_map.get_grid())
-	_traffic.set_lanes(lanes)
-	_crowd.set_lanes(lanes)
+	var walkways: Walkways = _city_map.get_walkways()
+	_traffic.set_lanes(lanes, walkways)
+	_crowd.set_lanes(lanes, walkways)
 	var connected: int = _count_connected_buildings()
 	_car_target = AmbientPopulation.target(_settings.get("cars", {}), lanes.get_cell_count(), connected, GameState.city_level)
 	_pedestrian_target = AmbientPopulation.target(_settings.get("pedestrians", {}), lanes.get_cell_count(), connected, GameState.city_level)

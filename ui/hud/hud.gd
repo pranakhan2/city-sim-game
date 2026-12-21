@@ -146,6 +146,8 @@ func _build() -> void:
 	_system_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_right_buttons.add_child(_system_buttons)
 	_system_buttons.add_child(_build_level_panel())
+	# Speaker button: sound on/off at a glance, beside Menu.
+	_system_buttons.add_child(SoundToggleButton.new())
 	var menu_button: Button = Button.new()
 	menu_button.text = "Menu"
 	menu_button.pressed.connect(_on_menu_pressed)

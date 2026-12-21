@@ -23,6 +23,7 @@ const G3: int = 55
 const A3: int = 57
 const C4: int = 60
 const E4: int = 64
+const F4: int = 65
 const G4: int = 67
 const A4: int = 69
 const C5: int = 72
@@ -114,11 +115,14 @@ static func purchase() -> PackedFloat32Array:
 	return b
 
 
-## Two soft, muted, falling "bonks" - a friendly "not quite".
+## Two soft, muted, falling "bonks" - a friendly "not quite". Pitched in
+## the middle register (A4 -> F4) with a little brightness so phone
+## speakers, which barely reproduce anything under ~300 Hz, still carry it.
 static func purchase_failed() -> PackedFloat32Array:
 	var b: PackedFloat32Array = Synth.make_buffer(0.38, RATE)
-	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(A3), 0.2, 0.6, 0.07, 0.2)
-	Synth.add_pluck(b, RATE, 0.12, Synth.midi_to_hz(F3), 0.26, 0.6, 0.09, 0.2)
+	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(A4), 0.2, 0.6, 0.07, 0.55)
+	Synth.add_pluck(b, RATE, 0.12, Synth.midi_to_hz(F4), 0.26, 0.6, 0.09, 0.55)
+	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(A3), 0.2, 0.25, 0.07, 0.2)
 	return b
 
 
@@ -127,10 +131,11 @@ static func purchase_failed() -> PackedFloat32Array:
 ## A woody "thunk" as a building lands: low thump, short knock and a pluck.
 static func place_building() -> PackedFloat32Array:
 	var b: PackedFloat32Array = Synth.make_buffer(0.5, RATE)
-	Synth.add_blip(b, RATE, 0.0, 0.3, 170.0, 70.0, 0.12, 0.8, 0.002, 0.07)
-	Synth.add_noise(b, RATE, 0.0, 0.08, 0.35, 1200.0, 500.0, 0.001, 0.02, _rng)
-	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(C4), 0.35, 0.35, 0.12, 0.4)
-	Synth.add_pluck(b, RATE, 0.07, Synth.midi_to_hz(G4), 0.4, 0.22, 0.14, 0.4)
+	Synth.add_blip(b, RATE, 0.0, 0.3, 170.0, 70.0, 0.12, 0.55, 0.002, 0.07)
+	# The knock and plucks carry the sound on small speakers; the thump is body.
+	Synth.add_noise(b, RATE, 0.0, 0.08, 0.45, 1800.0, 700.0, 0.001, 0.02, _rng, 400.0)
+	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(C5), 0.35, 0.35, 0.12, 0.6)
+	Synth.add_pluck(b, RATE, 0.07, Synth.midi_to_hz(G5), 0.4, 0.25, 0.14, 0.5)
 	return b
 
 
@@ -139,12 +144,13 @@ static func bulldoze() -> PackedFloat32Array:
 	const GRAINS: int = 26
 	const LENGTH: float = 0.7
 	var b: PackedFloat32Array = Synth.make_buffer(LENGTH, RATE)
-	Synth.add_blip(b, RATE, 0.0, 0.35, 130.0, 50.0, 0.25, 0.7, 0.002, 0.09)
+	Synth.add_blip(b, RATE, 0.0, 0.35, 130.0, 50.0, 0.25, 0.4, 0.002, 0.09)
 	for grain: int in GRAINS:
 		# Grains bunch up near the start (squared spread), like falling rubble.
+		# High-passed so the crumble itself is audible on phone speakers.
 		var at: float = pow(_rng.randf(), 2.0) * (LENGTH - 0.12)
-		var gain: float = 0.35 * (1.0 - at / LENGTH)
-		Synth.add_noise(b, RATE, at, 0.07, gain, 1400.0, 600.0, 0.002, 0.015, _rng)
+		var gain: float = 0.5 * (1.0 - at / LENGTH)
+		Synth.add_noise(b, RATE, at, 0.07, gain, 2200.0, 900.0, 0.002, 0.015, _rng, 350.0)
 	return b
 
 
@@ -220,11 +226,14 @@ static func match_pop() -> PackedFloat32Array:
 	return b
 
 
-## Two low, soft bumps: "that doesn't fit".
+## Two soft, muted bumps: "that doesn't fit". A low body plus a quiet
+## octave above, so it is still heard on phone speakers.
 static func invalid_move() -> PackedFloat32Array:
 	var b: PackedFloat32Array = Synth.make_buffer(0.3, RATE)
-	Synth.add_blip(b, RATE, 0.0, 0.12, 270.0, 235.0, 0.1, 0.6, 0.004, 0.045)
-	Synth.add_blip(b, RATE, 0.12, 0.16, 250.0, 210.0, 0.1, 0.6, 0.004, 0.05)
+	Synth.add_blip(b, RATE, 0.0, 0.12, 270.0, 235.0, 0.1, 0.45, 0.004, 0.045)
+	Synth.add_blip(b, RATE, 0.12, 0.16, 250.0, 210.0, 0.1, 0.45, 0.004, 0.05)
+	Synth.add_blip(b, RATE, 0.0, 0.1, 540.0, 470.0, 0.1, 0.3, 0.004, 0.035)
+	Synth.add_blip(b, RATE, 0.12, 0.13, 500.0, 420.0, 0.1, 0.3, 0.004, 0.04)
 	return b
 
 
@@ -303,8 +312,9 @@ static func sort_correct() -> PackedFloat32Array:
 ## A muffled low "thup": wrong crate (or an item fell off the belt).
 static func sort_wrong() -> PackedFloat32Array:
 	var b: PackedFloat32Array = Synth.make_buffer(0.3, RATE)
-	Synth.add_blip(b, RATE, 0.0, 0.28, 210.0, 140.0, 0.12, 0.7, 0.003, 0.07)
-	Synth.add_noise(b, RATE, 0.0, 0.08, 0.25, 600.0, 300.0, 0.002, 0.02, _rng)
+	Synth.add_blip(b, RATE, 0.0, 0.28, 210.0, 140.0, 0.12, 0.3, 0.003, 0.07)
+	Synth.add_blip(b, RATE, 0.0, 0.12, 420.0, 300.0, 0.08, 0.45, 0.003, 0.035)
+	Synth.add_noise(b, RATE, 0.0, 0.08, 0.35, 1100.0, 450.0, 0.002, 0.02, _rng, 300.0)
 	return b
 
 
@@ -320,9 +330,9 @@ static func piece_pickup() -> PackedFloat32Array:
 ## A small wooden "clack" as a piece snaps onto the board.
 static func piece_placed() -> PackedFloat32Array:
 	var b: PackedFloat32Array = Synth.make_buffer(0.24, RATE)
-	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(G3), 0.22, 0.5, 0.07, 0.35)
-	Synth.add_noise(b, RATE, 0.0, 0.04, 0.35, 1500.0, 800.0, 0.001, 0.01, _rng)
-	Synth.add_blip(b, RATE, 0.0, 0.12, 230.0, 120.0, 0.06, 0.45, 0.002, 0.035)
+	Synth.add_pluck(b, RATE, 0.0, Synth.midi_to_hz(G4), 0.22, 0.45, 0.07, 0.6)
+	Synth.add_noise(b, RATE, 0.0, 0.04, 0.5, 2200.0, 1000.0, 0.001, 0.01, _rng, 500.0)
+	Synth.add_blip(b, RATE, 0.0, 0.12, 230.0, 120.0, 0.06, 0.3, 0.002, 0.035)
 	return b
 
 

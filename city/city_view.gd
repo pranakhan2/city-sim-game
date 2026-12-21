@@ -59,7 +59,7 @@ func setup(city_map: CityMap) -> void:
 ## automatically, deferred, after a map change).
 func redraw() -> void:
 	_redraw_queued = false
-	_batch.rebuild(_city_map.get_grid(), _hidden_origin)
+	_batch.rebuild(_city_map.get_grid(), _hidden_origin, _city_map.get_walkways().get_mid_block_cells())
 	_update_warning_markers()
 
 

@@ -7,10 +7,23 @@ are not servable there, so this script embeds them in two JavaScript files
 (the wasm gzip-compressed, both base64-encoded) and injects a small fetch
 shim into index.html that hands them to the Godot loader.
 
+Audio worklets: the playtest host runs the game in a sandboxed iframe. When
+that sandbox has no "allow-same-origin" the page's origin is opaque, and the
+browser then refuses to load the two audio worklet modules
+(index.audio.worklet.js, index.audio.position.worklet.js) from their URLs:
+worklet modules are always fetched in CORS mode and a static host sends no
+CORS headers. Godot's web audio waits for the position worklet before
+starting ANY sound, so the game was completely silent there (measured with
+tools/playtest/audio_probe; see docs/ARCHITECTURE.md, Audio). This script
+therefore also embeds both worklet sources in audio_worklets.js and the shim
+loads them from blob: URLs, which work in every iframe configuration and are
+allowed by the host's "scripts only from own files or blob:" rule.
+
 Usage: package_web.py <godot_web_export_dir> <output_dir>
 """
 import base64
 import gzip
+import json
 import pathlib
 import shutil
 import sys
@@ -22,9 +35,13 @@ SEARCH_DESCRIPTION = (
     "materials and supplies."
 )
 
+# The worklet files Godot's web export writes next to index.html.
+WORKLET_FILES = ("index.audio.worklet.js", "index.audio.position.worklet.js")
+
 SHIM = """<meta name="claude:search" content="%s">
 <script src="engine_wasm.js"></script>
 <script src="game_pck.js"></script>
+<script src="audio_worklets.js"></script>
 <script>
 // This host only serves a fixed set of file types, so the engine binary and the
 // game data pack are shipped inside the two scripts above. This shim hands them
@@ -53,6 +70,20 @@ SHIM = """<meta name="claude:search" content="%s">
 		return realFetch(resource, options);
 	};
 })();
+// Audio worklets load from blob: URLs built from the embedded sources (see
+// audio_worklets.js): loading them by URL fails in an opaque-origin sandboxed
+// iframe, which silenced the whole game. Falls back to the URL if needed.
+(function () {
+	if (!window.AudioWorklet || !window.GAME_AUDIO_WORKLETS) { return; }
+	const realAddModule = AudioWorklet.prototype.addModule;
+	AudioWorklet.prototype.addModule = function (url, options) {
+		const name = String(url).split(/[?#]/)[0].split('/').pop();
+		const source = window.GAME_AUDIO_WORKLETS[name];
+		if (!source) { return realAddModule.call(this, url, options); }
+		const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+		return realAddModule.call(this, blobUrl, options).catch(() => realAddModule.call(this, url, options));
+	};
+})();
 </script>""" % SEARCH_DESCRIPTION
 
 # Files copied through unchanged (everything the export writes except wasm/pck/html).
@@ -73,6 +104,11 @@ def main() -> None:
     (output / "game_pck.js").write_text(
         "// Game data pack (Godot .pck), base64-encoded.\n"
         'window.GAME_PCK_B64 = "%s";\n' % base64.b64encode(pck).decode()
+    )
+    worklets = {name: (source / name).read_text() for name in WORKLET_FILES if (source / name).exists()}
+    (output / "audio_worklets.js").write_text(
+        "// Godot's audio worklet sources, loaded from blob: URLs by the shim in index.html.\n"
+        "window.GAME_AUDIO_WORKLETS = %s;\n" % json.dumps(worklets)
     )
 
     html = (source / "index.html").read_text()

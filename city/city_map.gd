@@ -32,6 +32,10 @@ const GROUP: StringName = &"city_map"
 ## Data table with city tuning (data/city.json).
 const CITY_TABLE: String = "city"
 
+## Walkway tuning: data/ambient.json "walkways".
+const AMBIENT_TABLE: String = "ambient"
+const WALKWAYS_KEY: String = "walkways"
+
 ## Key of this system's saved section in GameState.
 const SYSTEM_KEY: String = "city"
 
@@ -51,6 +55,8 @@ const REASON_NOTHING_HERE: String = "Nothing to remove here"
 
 var _grid: CityGrid
 var _settings: Dictionary = {}
+## Pavement network for the current roads (rebuilt lazily after a change).
+var _walkways: Walkways
 
 
 func _init() -> void:
@@ -226,7 +232,7 @@ func place(building_id: String, cell: Vector2i, rotation: int = 0) -> bool:
 	var build_xp: int = int(GameData.get_building(building_id).get("build_xp", 0))
 	if build_xp > 0:
 		Economy.grant({GameData.XP_KEY: build_xp})
-	map_changed.emit()
+	_emit_map_changed()
 	return true
 
 
@@ -248,7 +254,7 @@ func move_building(origin: Vector2i, new_cell: Vector2i, new_rotation: int) -> b
 	_grid.remove_building(origin)
 	GameState.remove_building_at(origin)
 	_record_building(building_id, new_cell, new_rotation)
-	map_changed.emit()
+	_emit_map_changed()
 	return true
 
 
@@ -285,7 +291,7 @@ func remove(cell: Vector2i) -> bool:
 	_grid.remove_building(building["cell"])
 	GameState.remove_building_at(building["cell"])
 	Economy.grant(refund)
-	map_changed.emit()
+	_emit_map_changed()
 	return true
 
 
@@ -348,6 +354,17 @@ func find_path(from_cell: Vector2i, to_cell: Vector2i) -> Array[Vector2i]:
 	return _grid.find_path(from_cell, to_cell)
 
 
+## Where people walk: the pavement network, zebra crossings and their
+## right-of-way state for the current roads ([Walkways]). Rebuilt after
+## every map change (the old one is dropped: walkers re-plan on
+## [signal map_changed]). Turn a road decision ([method find_path]) into a
+## walk with [method Walkways.route_to_point] / [method Walkways.route_to_cell].
+func get_walkways() -> Walkways:
+	if _walkways == null:
+		_walkways = Walkways.new(_grid, GameData.get_table(AMBIENT_TABLE).get(WALKWAYS_KEY, {}))
+	return _walkways
+
+
 ## The family's house record, or {} if it is missing.
 func get_family_home() -> Dictionary:
 	var home_id: String = String(_settings.get("family_home_building", ""))
@@ -359,11 +376,16 @@ func get_family_home() -> Dictionary:
 
 # --- Internals -----------------------------------------------------------------------
 
+func _emit_map_changed() -> void:
+	_walkways = null
+	map_changed.emit()
+
+
 func _on_game_loaded() -> void:
 	refresh_home_serves()
 	_rebuild_from_game_state()
 	_ensure_starting_layout()
-	map_changed.emit()
+	_emit_map_changed()
 
 
 func _rebuild_from_game_state() -> void:

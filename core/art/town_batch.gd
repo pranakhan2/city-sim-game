@@ -1,8 +1,9 @@
 ## Draws every building and road piece of a [CityGrid] with a handful of
 ## MultiMeshes instead of one node tree per building.
 ##
-## Each distinct look (a building id, or a road piece's connection mask)
-## has ONE cached merged mesh ([method PlaceholderArt.get_building_mesh] /
+## Each distinct look (a building id, or a road piece's connection mask -
+## open towards the district edge where a road leaves town - plus the two
+## straights with a mid-block zebra, see [Walkways]) has ONE cached merged mesh ([method PlaceholderArt.get_building_mesh] /
 ## [method PlaceholderArt.get_road_mesh]); every copy of it inside one
 ## chunk of [constant CHUNK_CELLS] x [constant CHUNK_CELLS] cells is an
 ## instance of one MultiMeshInstance3D. So a city costs about one draw call
@@ -30,8 +31,14 @@ var _uploaded: Dictionary = {}
 
 ## Redraws from [param grid] (a building at [param hidden_origin] is left
 ## out - it is being moved and its ghost shows it). The grid is centred on
-## the world origin, as in the city.
-func rebuild(grid: CityGrid, hidden_origin: Vector2i = CityGrid.NO_CELL) -> void:
+## the world origin, as in the city. [param mid_crossings] (road cell ->
+## true) are the straights with a mid-block zebra - pass
+## [method Walkways.get_mid_block_cells] so the art matches where people
+## cross; null works them out with the data's rule.
+func rebuild(grid: CityGrid, hidden_origin: Vector2i = CityGrid.NO_CELL, mid_crossings: Variant = null) -> void:
+	if mid_crossings == null:
+		var reach: int = int(Walkways.settings_from_data().get("crossing_reach_cells", Walkways.DEFAULTS["crossing_reach_cells"]))
+		mid_crossings = Walkways.find_mid_block_crossings(grid, reach)
 	var groups: Dictionary = {}
 	var meshes: Dictionary = {}
 	var shadows: Dictionary = {}

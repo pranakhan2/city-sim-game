@@ -55,7 +55,11 @@ with a happy, comfortable household in a town with 4+ social places).
 
 Interactions: chat 8 points (40 s cooldown, free), gift 16 (90 s, 3
 supplies), hang out 14 (75 s, 15 coins, friends), date 24 (110 s, 5
-supplies, dating). Shared time at the same place: 8 points a minute. These
+supplies, dating). Shared time at the same place: 8 points a minute
+(walking is dead time: since residents walk on the pavements and cross at
+zebras, door-to-door routes measured 9-14% shorter than the old
+road-middle walks, with about one crossing per trip in the big city, so
+walk speeds stayed as they were and this pacing is unchanged). These
 are the new **supplies sink** the known gaps asked for: gifts, dates and
 20 supplies of first care per child. Ageing only runs while the city or
 home is open, so a session of mini-games never costs a lifetime.

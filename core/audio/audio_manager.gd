@@ -10,6 +10,10 @@
 ##   [code]button.set_meta(&"sfx", "some_id")[/code] ([code]""[/code] = silent).
 ## - The music follows the scene: the calm "town" track in menus, city and
 ##   home, the livelier "games" track inside mini-games, crossfading between.
+##   Both are composed live by [MusicDeck] from short instrument samples.
+## - A quiet procedural ambience ([AmbiencePlayer]) follows the scene too:
+##   breeze, birds and passing cars in the city, room tone and a clock at
+##   home, nothing inside mini-games.
 ## Mini-game internals call one-liners such as
 ## [code]AudioManager.play("swap")[/code] or
 ## [code]AudioManager.play_combo("match_pop", cascade_index)[/code].
@@ -19,16 +23,23 @@
 ## [code]tools/audio/generate_audio.gd[/code]. Unknown ids warn once and are
 ## ignored, so a typo can never crash the game.
 ##
-## Mixing: buses Master > Music and Master > SFX (created here if the
-## project has no bus layout). Effects use a fixed pool of players
+## Mixing: buses Music, SFX and Ambience, all sending to Master (defined in
+## res://default_bus_layout.tres). The Ambience bus follows the Sound
+## effects slider. Effects use a fixed pool of players
 ## (polyphony limit); each id also has a minimum interval between plays and
 ## a cap on simultaneous copies, so cascades and fast taps never pile up.
-## Player volumes are device preferences stored by [GameSettings]. All
-## audio mutes while the window/app is in the background.
+## Player volumes and the speaker button's mute are device preferences
+## stored by [GameSettings]. All audio mutes while the app is in the
+## background (on the web: while the tab is hidden).
 ##
 ## Web: browsers keep audio locked until the first tap/click/key. On the web
 ## build nothing plays before that gesture; the wanted music track then
-## fades in. Headless runs and machines without an audio device (the
+## fades in. A script in the web page (see [WebAudio]) does the actual
+## unlocking inside the browser's tap handler, and a small "Tap to enable
+## sound" chip ([SoundUnlockChip]) appears if the browser still refuses.
+## The web build uses Godot's "Sample" playback (every sound is a plain
+## Web Audio buffer), the robust path on single-threaded web builds.
+## Headless runs and machines without an audio device (the
 ## "Dummy" driver: tests, CI, servers) do all the same bookkeeping - rate
 ## limits, signals, logging - but start no players: there is nothing to
 ## hear, and the engine would report streams still playing at quit as
@@ -42,11 +53,14 @@ signal sound_played(sfx_id: String, pitch_scale: float)
 signal sound_skipped(sfx_id: String, reason: String)
 ## The music switched to [param track_id] ("" = stopped).
 signal music_changed(track_id: String)
+## The speaker button's mute was switched.
+signal muted_changed(muted: bool)
 
 ## Data table (data/audio.json) and bus names.
 const DATA_TABLE: String = "audio"
 const MUSIC_BUS: StringName = &"Music"
 const SFX_BUS: StringName = &"SFX"
+const AMBIENCE_BUS: StringName = &"Ambience"
 const MASTER_BUS_INDEX: int = 0
 
 ## Metadata keys on buttons: an override sound id, and "already hooked".
@@ -77,12 +91,15 @@ const SCENE_TRACK_DEFAULT: String = "default"
 const SCENE_TRACK_MINIGAME: String = "minigame"
 
 const SEMITONES_PER_OCTAVE: float = 12.0
-const SECONDS_PER_MINUTE: float = 60.0
 const MSEC_PER_SECOND: float = 1000.0
 ## "Last played" time for sounds that have never played (always long ago).
 const NEVER_PLAYED_MSEC: int = -1000000
 ## Volumes at or below this are treated as "off" (bus muted).
 const MUTE_THRESHOLD: float = 0.001
+## How often (seconds) the web build checks whether the tab is hidden.
+const WEB_VISIBILITY_CHECK_SECONDS: float = 0.5
+## Layer of the "Tap to enable sound" chip (above game UI, below debug).
+const UNLOCK_CHIP_LAYER: int = 90
 
 ## One pooled effect player and what it is playing.
 class Voice:
@@ -115,6 +132,12 @@ var _quiet_until_msec: int = 0
 var _unlocked: bool = true
 var _wanted_track: String = ""
 var _deck: MusicDeck = null
+var _ambience: AmbiencePlayer = null
+## The soundscape the current scene wants (starts once audio is unlocked).
+var _wanted_soundscape: String = ""
+## True while the master bus is muted because the app / tab is hidden.
+var _backgrounded: bool = false
+var _visibility_check_left: float = 0.0
 
 ## Baselines for turning EventBus updates into "went up / went down".
 var _last_resources: Dictionary = {}
@@ -131,10 +154,10 @@ func _ready() -> void:
 	_unlocked = not OS.has_feature("web")
 	_load_config()
 	_ensure_buses()
-	_apply_volume(MUSIC_BUS, GameSettings.get_music_volume())
-	_apply_volume(SFX_BUS, GameSettings.get_sfx_volume())
+	_apply_all_volumes()
 	_build_voice_pool()
 	_load_streams()
+	_build_ambience()
 	_connect_game_signals()
 	_last_resources = GameState.resources.duplicate()
 	_last_level = GameState.city_level
@@ -142,6 +165,8 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 	_hook_existing_buttons(get_tree().root)
 	_pick_music_for_startup_scene.call_deferred()
+	_add_web_unlock_chip.call_deferred()
+	AudioDebug.register.call_deferred()
 
 
 ## Stops everything on quit: streams still playing at exit would be
@@ -152,10 +177,17 @@ func _exit_tree() -> void:
 	for child: Node in get_children():
 		if child is MusicDeck:
 			(child as MusicDeck).stop()
+	if _ambience != null:
+		_ambience.stop()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_played_this_frame.clear()
+	if WebAudio.is_web():
+		_visibility_check_left -= delta
+		if _visibility_check_left <= 0.0:
+			_visibility_check_left = WEB_VISIBILITY_CHECK_SECONDS
+			_set_backgrounded(WebAudio.is_page_hidden())
 
 
 func _input(event: InputEvent) -> void:
@@ -166,14 +198,19 @@ func _input(event: InputEvent) -> void:
 		_unlock()
 
 
+## Mutes while the app is in the background. Not on the web: there "focus"
+## only means the game canvas has keyboard focus (lost to any HTML element,
+## and inside a sandboxed iframe it may never come back), so muting on it
+## could silence the game for good; the web build follows the tab's
+## visibility instead (see [method _process]).
 func _notification(what: int) -> void:
-	if not bool(_config.get("mute_when_unfocused", true)):
+	if not bool(_config.get("mute_when_unfocused", true)) or WebAudio.is_web():
 		return
 	match what:
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
-			AudioServer.set_bus_mute(MASTER_BUS_INDEX, true)
+			_set_backgrounded(true)
 		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED:
-			AudioServer.set_bus_mute(MASTER_BUS_INDEX, false)
+			_set_backgrounded(false)
 
 
 # --- Public API: effects ----------------------------------------------------------
@@ -275,9 +312,35 @@ func set_music_volume(linear: float) -> void:
 
 
 ## Sets and saves the sound-effects volume (0..1, applies immediately).
+## The ambience follows it.
 func set_sfx_volume(linear: float) -> void:
 	GameSettings.set_sfx_volume(linear)
-	_apply_volume(SFX_BUS, GameSettings.get_sfx_volume())
+	_apply_all_volumes()
+
+
+## Switches all sound off or back on (the speaker button), keeping the
+## volume settings. Saved as a device preference.
+func set_muted(muted: bool) -> void:
+	if muted == GameSettings.get_muted():
+		return
+	GameSettings.set_muted(muted)
+	_apply_all_volumes()
+	muted_changed.emit(muted)
+
+
+## True if the player switched sound off with the speaker button.
+func is_muted() -> bool:
+	return GameSettings.get_muted()
+
+
+## The ambience soundscape playing ("" = none).
+func get_current_soundscape() -> String:
+	return _ambience.soundscape_id if _ambience != null else ""
+
+
+## The ambience player (tests and the debug panel).
+func get_ambience() -> AmbiencePlayer:
+	return _ambience
 
 
 ## True once audio may play (always, except on the web before the first gesture).
@@ -297,24 +360,66 @@ func _music_config() -> Dictionary:
 	return _config.get("music", {})
 
 
-## Creates the Music and SFX buses (sending to Master) unless a bus layout
-## already defines them.
+## Creates the Music, SFX and Ambience buses (sending to Master) unless the
+## bus layout (res://default_bus_layout.tres, the normal source) already
+## defines them.
+##
+## Web gotcha, found by measuring the real web build: [code]add_bus()[/code]
+## with its default position (-1) makes Godot's web "Sample" mixer insert
+## the new bus in FRONT of Master, which wires Master into a feedback loop -
+## and Web Audio silences any loop, so the whole game went mute. Always pass
+## the explicit end position.
 func _ensure_buses() -> void:
-	for bus_name: StringName in [MUSIC_BUS, SFX_BUS]:
+	for bus_name: StringName in [MUSIC_BUS, SFX_BUS, AMBIENCE_BUS]:
 		if AudioServer.get_bus_index(bus_name) != -1:
 			continue
-		AudioServer.add_bus()
-		var index: int = AudioServer.bus_count - 1
+		var index: int = AudioServer.bus_count
+		AudioServer.add_bus(index)
 		AudioServer.set_bus_name(index, bus_name)
 		AudioServer.set_bus_send(index, AudioServer.get_bus_name(MASTER_BUS_INDEX))
 
 
-func _apply_volume(bus_name: StringName, linear: float) -> void:
+## Applies the saved volumes and the speaker mute to the Music, SFX and
+## Ambience buses (the mute lives on these buses, so it never fights with
+## the background / debug mutes on Master).
+func _apply_all_volumes() -> void:
+	var sfx_volume: float = GameSettings.get_sfx_volume()
+	_apply_volume(MUSIC_BUS, GameSettings.get_music_volume())
+	_apply_volume(SFX_BUS, sfx_volume)
+	_apply_volume(AMBIENCE_BUS, sfx_volume, float(_config.get("ambience", {}).get("level_db", 0.0)))
+
+
+func _apply_volume(bus_name: StringName, linear: float, offset_db: float = 0.0) -> void:
 	var index: int = AudioServer.get_bus_index(bus_name)
 	if index == -1:
 		return
-	AudioServer.set_bus_mute(index, linear <= MUTE_THRESHOLD)
-	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(linear, MUTE_THRESHOLD)))
+	AudioServer.set_bus_mute(index, linear <= MUTE_THRESHOLD or GameSettings.get_muted())
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(linear, MUTE_THRESHOLD)) + offset_db)
+
+
+func _set_backgrounded(backgrounded: bool) -> void:
+	if backgrounded == _backgrounded:
+		return
+	_backgrounded = backgrounded
+	AudioServer.set_bus_mute(MASTER_BUS_INDEX, backgrounded)
+
+
+func _build_ambience() -> void:
+	_ambience = AmbiencePlayer.new()
+	_ambience.setup(_config.get("ambience", {}), AMBIENCE_BUS, _silent)
+	add_child(_ambience)
+
+
+## On the web, the "Tap to enable sound" chip (it stays hidden unless the
+## browser refuses to start audio after the player's first tap).
+func _add_web_unlock_chip() -> void:
+	if not WebAudio.is_web():
+		return
+	var layer: CanvasLayer = CanvasLayer.new()
+	layer.name = "SoundUnlockLayer"
+	layer.layer = UNLOCK_CHIP_LAYER
+	add_child(layer)
+	layer.add_child(SoundUnlockChip.new())
 
 
 func _build_voice_pool() -> void:
@@ -501,6 +606,7 @@ func _on_city_level_changed(level: int) -> void:
 	if level > _last_level:
 		_queue_cue(ID_LEVEL_UP)
 	_last_level = level
+	_ambience.refresh_levels()
 
 
 ## Round-end cadence, then one rising chime per star earned.
@@ -523,17 +629,29 @@ func _on_game_loaded() -> void:
 
 # --- Music internals -------------------------------------------------------------------
 
-func _on_scene_changed(_scene_path: String) -> void:
+func _on_scene_changed(scene_path: String) -> void:
 	_start_quiet()
-	var key: String = SCENE_TRACK_MINIGAME if SceneRouter.is_routed_minigame_active() else SCENE_TRACK_DEFAULT
-	play_music(_scene_track(key))
+	var in_minigame: bool = SceneRouter.is_routed_minigame_active()
+	play_music(_scene_track(SCENE_TRACK_MINIGAME if in_minigame else SCENE_TRACK_DEFAULT))
+	_set_soundscape("" if in_minigame else _ambience.soundscape_for_scene(scene_path))
 
 
-## The first scene is not opened through SceneRouter, so pick its music here
-## (a mini-game run on its own from the editor gets the mini-game track).
+## The first scene is not opened through SceneRouter, so pick its music and
+## ambience here (a mini-game run on its own from the editor gets the
+## mini-game track).
 func _pick_music_for_startup_scene() -> void:
-	var key: String = SCENE_TRACK_MINIGAME if get_tree().current_scene is MinigameBase else SCENE_TRACK_DEFAULT
+	var scene: Node = get_tree().current_scene
+	var key: String = SCENE_TRACK_MINIGAME if scene is MinigameBase else SCENE_TRACK_DEFAULT
 	play_music(_scene_track(key))
+	if scene != null and not scene is MinigameBase:
+		_set_soundscape(_ambience.soundscape_for_scene(scene.scene_file_path))
+
+
+## Switches the ambience (waits for the first gesture on the web, like music).
+func _set_soundscape(soundscape_id: String) -> void:
+	_wanted_soundscape = soundscape_id
+	if _unlocked:
+		_ambience.set_soundscape(soundscape_id)
 
 
 func _scene_track(key: String) -> String:
@@ -544,6 +662,7 @@ func _unlock() -> void:
 	_unlocked = true
 	if not _wanted_track.is_empty():
 		_switch_deck(_wanted_track, float(_music_config().get("first_fade_in_seconds", 3.0)))
+	_ambience.set_soundscape(_wanted_soundscape)
 
 
 func _switch_deck(track_id: String, fade_seconds: float) -> void:
@@ -558,9 +677,8 @@ func _switch_deck(track_id: String, fade_seconds: float) -> void:
 	_deck = MusicDeck.new()
 	_deck.setup(track_id, track, String(_config.get("music_folder", "res://core/audio/music/")), MUSIC_BUS)
 	add_child(_deck)
-	var bar_seconds: float = SECONDS_PER_MINUTE / float(track.get("bpm", 90.0)) * int(track.get("beats_per_bar", 4))
 	if not _silent:
-		_deck.start(bar_seconds, _rng)
+		_deck.start(_rng)
 	_deck.fade_to(1.0, fade_seconds)
 	if _log_enabled:
 		print("[audio] music %s" % track_id)

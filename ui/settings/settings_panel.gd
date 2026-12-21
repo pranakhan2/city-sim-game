@@ -36,6 +36,10 @@ const TITLE_TEXT: String = "Settings"
 const SOUND_HEADING: String = "Sound"
 const MUSIC_VOLUME_TEXT: String = "Music: %d%%"
 const SFX_VOLUME_TEXT: String = "Sound effects: %d%%"
+## Shown on phones, tablets and the web, where a muted device is the most
+## common reason for "no sound".
+const NO_SOUND_HINT: String = "No sound? Check your device isn't on silent and its volume is up."
+const NO_SOUND_HINT_FEATURES: PackedStringArray = ["web", "mobile"]
 const CAMERA_HEADING: String = "Camera"
 const SENSITIVITY_TEXT: String = "Rotate speed: %d%%"
 const INVERT_TEXT: String = "Invert camera rotation"
@@ -140,6 +144,10 @@ func _build_sound_section(rows: VBoxContainer) -> void:
 		_update_volume_label(_sfx_label, SFX_VOLUME_TEXT, value))
 	# A sample tap when the player lets go, so they hear the new level.
 	_sfx_slider.drag_ended.connect(func(_changed: bool) -> void: AudioManager.play("ui_tap"))
+	for feature: String in NO_SOUND_HINT_FEATURES:
+		if OS.has_feature(feature):
+			_add_label(rows, NO_SOUND_HINT, &"Caption")
+			break
 
 
 ## A 0..1 slider sharing one row with [param label] (moved into the row),

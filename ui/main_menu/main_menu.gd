@@ -97,6 +97,8 @@ var _actions: VBoxContainer
 var _primary_button: Button
 var _version_label: Label
 var _settings_panel: SettingsPanel
+## Speaker button (sound on/off), in the top-right corner.
+var _sound_button: SoundToggleButton
 var _about_panel: AboutPanel
 var _new_game_dialog: ConfirmationDialog
 var _is_portrait: bool = false
@@ -120,6 +122,8 @@ func _ready() -> void:
 	_actions.add_theme_constant_override(&"separation", BUTTON_GAP)
 	add_child(_actions)
 	_build_version_label()
+	_sound_button = SoundToggleButton.new()
+	add_child(_sound_button)
 	_settings_panel = _build_settings_panel()
 	_about_panel = _build_about_panel()
 	_new_game_dialog = _build_new_game_dialog()
@@ -278,6 +282,8 @@ func _layout() -> void:
 	var version_size: Vector2 = _version_label.get_combined_minimum_size()
 	_version_label.size = version_size
 	_version_label.position = safe.end - version_size - Vector2.ONE * VERSION_MARGIN
+	_sound_button.size = _sound_button.custom_minimum_size
+	_sound_button.position = Vector2(safe.end.x - _sound_button.size.x - VERSION_MARGIN, safe.position.y + VERSION_MARGIN)
 	_backdrop.frame_area(town_area)
 	_scrim.queue_redraw()
 
