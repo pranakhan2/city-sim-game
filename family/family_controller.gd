@@ -237,6 +237,7 @@ func open_member_card(resident_id: String) -> void:
 	_close_all_except(_card)
 	_card_member_id = resident_id
 	_card.show_member(_presenter.member_title(member), _presenter.member_trait(member), member.colour)
+	_card.set_portrait(member.colour, member.hair_colour, member.gender != "man")
 	AudioManager.play("member_selected")
 	_card.set_following(_follow_id == resident_id)
 	_card.set_actions_enabled(not _build_mode)
@@ -991,6 +992,7 @@ func _refresh_card() -> void:
 	_card.update_status(_logic.member_mood(member.needs), actor.get_activity_text(), member.needs, _logic.seek_threshold)
 	_card.set_life(_presenter.life_line(member), member.stage_progress)
 	var grown_up: bool = _life.stages.is_adult_stage(member.stage)
+	_card.set_relationships(_presenter.relationship_rows(member))
 	_card.set_life_details(_presenter.life_details(member), grown_up, _can_move_out(member.id), grown_up)
 
 

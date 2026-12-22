@@ -117,8 +117,7 @@ func _draw() -> void:
 
 ## The shared "play" accent colour (data/markers.json "play_accent_colour").
 static func get_accent_colour() -> Color:
-	var hex: String = String(GameData.get_table(MARKERS_TABLE).get("play_accent_colour", ""))
-	return Color.from_string(hex, DEFAULT_ACCENT)
+	return UiStyle.colour("play")
 
 
 ## The icon name and colour for [param id]: {"icon": String, "colour": Color}.
@@ -139,11 +138,19 @@ static func draw_badge(canvas: CanvasItem, centre: Vector2, radius: float, id: S
 	var info: Dictionary = get_icon_info(id)
 	var painter: BadgePainter = BadgePainter.new(canvas, centre, radius, badge_state == State.LOCKED)
 	var ring: Color = WARNING_RING_COLOUR if badge_state == State.WARNING else get_accent_colour()
+	if UiStyle.is_paper():
+		# Ink silhouette behind the pin, matching the sticker outlines.
+		var ink: Color = UiStyle.colour("ink")
+		if with_pin:
+			painter.polygon([Vector2(-PIN_HALF_WIDTH - 0.13, PIN_TOP - 0.05), Vector2(PIN_HALF_WIDTH + 0.13, PIN_TOP - 0.05), Vector2(0.0, PIN_TIP + 0.13)], ink, false)
+		painter.circle(Vector2.ZERO, 1.08, ink, false)
 	if with_pin:
 		painter.polygon([Vector2(-PIN_HALF_WIDTH, PIN_TOP), Vector2(PIN_HALF_WIDTH, PIN_TOP), Vector2(0.0, PIN_TIP)], ring, false)
 	painter.circle(Vector2.ZERO, 1.0, ring, false)
-	painter.circle(Vector2.ZERO, RIM_RATIO, Color.WHITE, false)
+	painter.circle(Vector2.ZERO, RIM_RATIO, Color.WHITE if not UiStyle.is_lantern() else Color("#152d28"), false)
 	var tint: Color = (info["colour"] as Color).lerp(Color.WHITE, DISC_TINT_WHITE)
+	if UiStyle.is_lantern():
+		tint = Color("#152d28")
 	painter.circle(Vector2.ZERO, DISC_RATIO, tint, false)
 	painter.scale = radius * ICON_RATIO
 	_draw_icon(painter, String(info["icon"]), info["colour"], tint)

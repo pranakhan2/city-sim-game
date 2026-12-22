@@ -45,18 +45,11 @@ const EDGE_DRAG_REACH_CELLS: float = 0.1
 ## A dragged treat that was not swapped glides back to its cell this fast.
 const DRAG_RETURN_TIME: float = 0.1
 
-## Rounded frame drawn around the board.
-const FRAME_COLOUR: Color = Color(0.55, 0.36, 0.24)
-
 ## Frame thickness (screen pixels).
-const FRAME_WIDTH: float = 10.0
+const FRAME_WIDTH: float = 5.0
 
 ## Frame corner radius (screen pixels).
-const FRAME_CORNER_RADIUS: int = 18
-
-## Checkerboard cell colours (light / dark), like a café tablecloth.
-const CELL_LIGHT_COLOUR: Color = Color(0.99, 0.95, 0.88)
-const CELL_DARK_COLOUR: Color = Color(0.95, 0.88, 0.78)
+const FRAME_CORNER_RADIUS: int = 10
 
 ## Highlight under the selected treat.
 const SELECTION_COLOUR: Color = Color(1.0, 0.75, 0.3, 0.75)
@@ -165,7 +158,7 @@ func _init() -> void:
 	_clip.add_child(_effects_layer)
 	_frame_style = StyleBoxFlat.new()
 	_frame_style.bg_color = Color.TRANSPARENT
-	_frame_style.border_color = FRAME_COLOUR
+	_frame_style.border_color = UiStyle.colour("frame")
 	_frame_style.set_border_width_all(int(FRAME_WIDTH))
 	_frame_style.set_corner_radius_all(FRAME_CORNER_RADIUS)
 	resized.connect(_on_resized)
@@ -509,7 +502,7 @@ func _draw() -> void:
 	var cell_pixels: float = CELL_SIZE * _layer.scale.x
 	for y: int in _rows:
 		for x: int in _columns:
-			var colour: Color = CELL_LIGHT_COLOUR if (x + y) % 2 == 0 else CELL_DARK_COLOUR
+			var colour: Color = UiStyle.colour("cell_a") if (x + y) % 2 == 0 else UiStyle.colour("cell_b")
 			draw_rect(Rect2(_clip.position + Vector2(x, y) * cell_pixels, Vector2.ONE * cell_pixels), colour)
 	if _selected_cell != Vector2i(-1, -1):
 		var centre: Vector2 = cell_to_local(_selected_cell)

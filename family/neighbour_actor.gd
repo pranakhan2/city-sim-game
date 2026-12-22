@@ -48,14 +48,14 @@ const TAG_LIFT: float = 0.25
 ## Tags of neighbours standing together at a place are stacked (see
 ## [method set_tag_stack]): each step lifts the tag this many tag pixels
 ## (a line and a bit; tags keep their on-screen size, so this does too).
-const TAG_STACK_PIXELS: float = 30.0
-const TAG_FONT_SIZE: int = 26
-const TAG_OUTLINE_SIZE: int = 12
+const TAG_STACK_PIXELS: float = 26.0
+const TAG_FONT_SIZE: int = 22
+const TAG_OUTLINE_SIZE: int = 10
 const TAG_PIXEL_SIZE: float = 0.0013
 const TAG_OUTLINE_COLOUR: Color = Color(1, 1, 1, 0.92)
 const TAG_RENDER_PRIORITY: int = 9
 ## Tag for someone the household hasn't met yet.
-const UNMET_TAG: String = "New face"
+const UNMET_TAG: String = "?"
 const UNMET_TAG_COLOUR: Color = Color(0.35, 0.37, 0.45)
 
 ## Fallbacks when the data lacks a value.
@@ -161,6 +161,8 @@ func hold(seconds: float) -> void:
 func set_tag(known: bool, colour: Color) -> void:
 	_tag.text = person.first_name if known else UNMET_TAG
 	_tag.modulate = colour if known else UNMET_TAG_COLOUR
+	if UiStyle.is_lantern():
+		_tag.modulate = UiStyle.colour("ink") if known else UiStyle.colour("muted")
 
 
 ## Lifts the name tag [param level] lines up, so the tags of several
@@ -312,7 +314,8 @@ func _create_tag() -> Label3D:
 	label.pixel_size = TAG_PIXEL_SIZE
 	label.font_size = TAG_FONT_SIZE
 	label.outline_size = TAG_OUTLINE_SIZE
-	label.outline_modulate = TAG_OUTLINE_COLOUR
+	label.font = UiStyle.font("strong")
+	label.outline_modulate = TAG_OUTLINE_COLOUR if not UiStyle.is_lantern() else Color("#152d28")
 	label.render_priority = TAG_RENDER_PRIORITY
 	label.outline_render_priority = TAG_RENDER_PRIORITY - 1
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM

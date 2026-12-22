@@ -84,6 +84,8 @@ const BUBBLE_LIFT: float = 0.35
 const VISIT_BUBBLE_SLOT_LIFT: float = 0.42
 const VISIT_BUBBLE_BASE_LIFT: float = 1.2
 const BUBBLE_FONT_SIZE: int = 44
+## 3D size of one texture pixel of the need icon bubble.
+const BUBBLE_ICON_PIXEL_SIZE: float = 0.00032
 const BUBBLE_OUTLINE_SIZE: int = 18
 ## With fixed_size the bubble keeps one on-screen size at every zoom.
 const BUBBLE_PIXEL_SIZE: float = 0.0015
@@ -131,6 +133,8 @@ var _slot: int = 0
 
 var _figure: Node3D
 var _bubble: Label3D
+## The need icon shown by the bubble (the label itself only marks the spot).
+var _bubble_icon: Sprite3D
 
 var _state: State = State.AT_HOME
 var _purpose: Purpose = Purpose.NONE
@@ -727,6 +731,14 @@ func _create_bubble() -> Label3D:
 	label.outline_render_priority = BUBBLE_RENDER_PRIORITY - 1
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	label.visible = false
+	_bubble_icon = Sprite3D.new()
+	_bubble_icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble_icon.no_depth_test = true
+	_bubble_icon.fixed_size = true
+	_bubble_icon.pixel_size = BUBBLE_ICON_PIXEL_SIZE
+	_bubble_icon.offset = Vector2(0, 84)
+	_bubble_icon.render_priority = BUBBLE_RENDER_PRIORITY
+	label.add_child(_bubble_icon)
 	return label
 
 
@@ -736,7 +748,8 @@ func _show_want(need: String, reachable_problem: bool) -> void:
 	_want_need = need
 	_want_reachable_problem = reachable_problem
 	_want_seconds = _behaviour_float("bubble_seconds", DEFAULT_BUBBLE_SECONDS)
-	_bubble.text = _logic.get_need_icon_text(need) + BUBBLE_WANT_SUFFIX
+	_bubble.text = ""
+	_bubble_icon.texture = UiIcons.get_need_bubble(need)
 	_bubble.modulate = _logic.get_need_colour(need).darkened(0.2)
 	_bubble.position = Vector3.UP * (get_pick_height() + BUBBLE_LIFT)
 	_bubble.visible = true
@@ -752,8 +765,8 @@ func _update_want_bubble(delta: float) -> void:
 
 ## "Ada: Food" over the door of the building they are in, stacked by slot.
 func _show_visit_bubble() -> void:
-	var activity: String = _logic.get_need_icon_text(_target_need) if not _target_need.is_empty() else VISIT_BUBBLE_NO_NEED
-	_bubble.text = VISIT_BUBBLE_FORMAT % [member.display_name, activity]
+	_bubble.text = ""
+	_bubble_icon.texture = UiIcons.get_need_bubble(_target_need if not _target_need.is_empty() else "home")
 	_bubble.modulate = member.colour.darkened(0.25)
 	_bubble.position = Vector3.UP * (VISIT_BUBBLE_BASE_LIFT + VISIT_BUBBLE_SLOT_LIFT * _slot)
 	_bubble.visible = true

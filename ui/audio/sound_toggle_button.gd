@@ -5,26 +5,20 @@
 class_name SoundToggleButton
 extends Button
 
-## Square size: at least the 48 px touch target.
-const BUTTON_SIZE: Vector2 = Vector2(56, 56)
-## Glyph size as a share of the button's smaller side.
-const ICON_SHARE: float = 0.62
 const TOOLTIP_ON: String = "Sound is on - tap to mute"
 const TOOLTIP_OFF: String = "Sound is off - tap to turn it on"
 
 
 func _ready() -> void:
-	custom_minimum_size = BUTTON_SIZE
+	name = "Sound"
+	custom_minimum_size = Vector2.ONE * UiStyle.TOUCH
+	icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Hud.style_system_button(self)
 	focus_mode = Control.FOCUS_NONE
 	set_meta(&"sfx", "")
 	pressed.connect(_on_pressed)
 	AudioManager.muted_changed.connect(_on_muted_changed)
 	_refresh()
-
-
-func _draw() -> void:
-	var colour: Color = get_theme_color(&"font_color")
-	SpeakerIcon.draw(self, size * 0.5, minf(size.x, size.y) * ICON_SHARE, colour, not AudioManager.is_muted())
 
 
 func _on_pressed() -> void:
@@ -42,4 +36,4 @@ func _on_muted_changed(_muted: bool) -> void:
 
 func _refresh() -> void:
 	tooltip_text = TOOLTIP_OFF if AudioManager.is_muted() else TOOLTIP_ON
-	queue_redraw()
+	icon = UiIcons.get_icon("mute" if AudioManager.is_muted() else "speaker")

@@ -32,7 +32,6 @@ const PAN_MARGIN_CELLS: float = 2.0
 
 ## HUD button labels.
 const BUILD_TEXT: String = "Build"
-const BUILD_DONE_TEXT: String = "Done"
 const GAMES_TEXT: String = "Games"
 
 ## The Games button wears the play accent colour (like the rooftop signs
@@ -121,9 +120,7 @@ func _ready() -> void:
 	_camera_rig.tapped.connect(_on_world_tapped)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
 	_build_button = _hud.add_action_button(BUILD_TEXT, _on_build_pressed)
-	_build_button.theme_type_variation = &"AccentButton"
 	_games_button = _hud.add_action_button(GAMES_TEXT, _on_games_pressed)
-	_style_games_button(_games_button)
 	_create_onboarding_hint()
 	_announce_missed_level_up()
 
@@ -374,22 +371,6 @@ func _on_games_action_pressed(minigame_id: String) -> void:
 		_build.begin_placement(host_id)
 
 
-## Gives the Games button the play accent colour.
-func _style_games_button(button: Button) -> void:
-	var accent: Color = PlaceholderArt.get_play_accent_colour()
-	var tints: Dictionary = {
-		"normal": accent,
-		"hover": accent.lightened(GAMES_BUTTON_HOVER_LIGHTEN),
-		"pressed": accent.darkened(GAMES_BUTTON_PRESSED_DARKEN),
-	}
-	for state: String in tints:
-		var base: StyleBox = button.get_theme_stylebox(state)
-		if base is StyleBoxFlat:
-			var style: StyleBoxFlat = base.duplicate()
-			style.bg_color = tints[state]
-			button.add_theme_stylebox_override(state, style)
-
-
 ## Where the residents and neighbours stand (cars give way to them).
 func _family_positions() -> Array[Vector3]:
 	return _family.get_people_positions()
@@ -405,7 +386,6 @@ func _on_build_pressed() -> void:
 
 
 func _on_build_mode_changed(active: bool) -> void:
-	_build_button.text = BUILD_DONE_TEXT if active else BUILD_TEXT
 	_family.set_build_mode(active)
 	_markers.set_build_mode(active)
 	if active:
@@ -425,6 +405,7 @@ func _process(_delta: float) -> void:
 	_games_list.set_top(_hud.get_bottom_edge())
 	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
+	_hud.set_dock_visible(inset <= 0.0)
 	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
 	if inset_changed:
 		_applied_inset = inset

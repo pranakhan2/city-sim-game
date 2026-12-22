@@ -11,19 +11,19 @@ extends Control
 signal quit_requested
 
 ## Distance of the pause button from the screen corner.
-const CORNER_MARGIN: float = 16.0
+const CORNER_MARGIN: float = 12.0
 
 ## Size of the square pause button (comfortably above the 48 px touch minimum).
-const PAUSE_BUTTON_SIZE: Vector2 = Vector2(72, 72)
+const PAUSE_BUTTON_SIZE: Vector2 = Vector2(44, 44)
 
 ## Darkening drawn behind the menu.
 const BACKDROP_COLOUR: Color = Color(0, 0, 0, 0.5)
 
 ## Minimum width of the menu panel.
-const PANEL_MIN_WIDTH: float = 400.0
+const PANEL_MIN_WIDTH: float = 300.0
 
 ## Vertical gap between menu rows.
-const ROW_SPACING: int = 16
+const ROW_SPACING: int = 10
 
 ## When false the pause button is hidden (e.g. while the results panel shows).
 var pause_button_visible: bool = true:
@@ -71,7 +71,9 @@ func set_paused(paused: bool) -> void:
 
 func _build_pause_button() -> void:
 	_pause_button = Button.new()
-	_pause_button.text = "II"
+	_pause_button.icon = UiIcons.get_icon("pause")
+	_pause_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Hud.style_system_button(_pause_button)
 	_pause_button.tooltip_text = "Pause"
 	_pause_button.custom_minimum_size = PAUSE_BUTTON_SIZE
 	# Anchor to the top-right corner so it stays put on any aspect ratio.

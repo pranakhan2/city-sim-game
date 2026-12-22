@@ -150,6 +150,25 @@ func life_details(resident: Resident) -> PackedStringArray:
 	return lines
 
 
+## The closest people to [param resident], nearest first: {"name", "stage",
+## "closeness" (0..5 hearts), "colour", "hair", "long_hair"}.
+func relationship_rows(resident: Resident) -> Array[Dictionary]:
+	var household: Household = _life.household
+	var mine: Dictionary = household.get_relationships_of(resident.id)
+	var rows: Array[Dictionary] = []
+	for other_id: Variant in mine:
+		var other: Resident = household.get_person(String(other_id))
+		if other == null:
+			continue
+		var stage: String = String(Dictionary(mine[other_id]).get("stage", ""))
+		rows.append({
+			"name": other.first_name, "stage": _life.relationships.get_stage_name(stage),
+			"closeness": clampi(_life.relationships.get_stage_index(stage), 0, 5),
+			"colour": other.colour, "hair": other.hair_colour, "long_hair": other.gender != "man"})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["closeness"] > b["closeness"])
+	return rows
+
+
 # --- Family panel ------------------------------------------------------------------------
 
 ## Title of the family panel ("The Okafor household").
@@ -207,6 +226,9 @@ func person_card_data(actor: Resident, other: Resident, context: LifeContext, wh
 		"title": other.get_full_name(),
 		"subtitle": NEIGHBOUR_SUBTITLE % [other.get_pronoun_label(), TITLE_TRAIT % [other.trait_name, other.trait_description], where],
 		"colour": other.colour,
+		"hair": other.hair_colour,
+		"long_hair": other.gender != "man",
+		"closeness": clampi(_life.relationships.get_stage_index(String(record.get("stage", ""))), 0, 5) if met else 0,
 		"actor_text": WITH_TEXT % actor.first_name,
 		"actor_switchable": switchable,
 		"stage_name": String(status.get("stage_name", "")),

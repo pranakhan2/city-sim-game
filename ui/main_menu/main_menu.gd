@@ -37,46 +37,45 @@ const NEW_GAME_DIALOG_TEXT: String = "Your current town will be replaced."
 const NEW_GAME_DIALOG_OK: String = "Start over"
 const NEW_GAME_DIALOG_CANCEL: String = "Keep my town"
 
-## Primary button: height, title font size, and its text colour.
-const PRIMARY_HEIGHT: float = 100.0
-const PRIMARY_TITLE_FONT_SIZE: int = 34
-const PRIMARY_SUBTITLE_FONT_SIZE: int = 20
-const PRIMARY_TEXT_COLOUR: Color = Color(1, 1, 1)
-const PRIMARY_SUBTITLE_ALPHA: float = 0.92
-## Tag line text size.
-const TAG_LINE_FONT_SIZE: int = 23
+## Height of the primary button (two lines of text).
+const PRIMARY_HEIGHT: float = 62.0
 ## Gaps: between the logo and tag line, and between the header and the buttons.
-const TAG_LINE_GAP: float = 4.0
-const HEADER_GAP: float = 26.0
+const TAG_LINE_GAP: float = 0.0
+const HEADER_GAP: float = 20.0
 ## Gap between buttons in the actions column.
-const BUTTON_GAP: int = 12
+const BUTTON_GAP: int = 10
 
 ## Landscape layout: column width as a share of the screen (clamped), its
 ## distance from the left edge, and the smallest logo height allowed when
 ## the screen is short.
-const COLUMN_WIDTH_RATIO: float = 0.36
-const COLUMN_MIN_WIDTH: float = 400.0
-const COLUMN_MAX_WIDTH: float = 480.0
-const COLUMN_LEFT_MARGIN: float = 64.0
+const COLUMN_WIDTH_RATIO: float = 0.27
+const COLUMN_MIN_WIDTH: float = 280.0
+const COLUMN_MAX_WIDTH: float = 340.0
+const COLUMN_LEFT_MARGIN: float = 72.0
 const MIN_LOGO_HEIGHT: float = 120.0
 ## Portrait layout: widest logo and button column, side margin, and the
 ## space above the logo / below the buttons.
-const PORTRAIT_LOGO_MAX_WIDTH: float = 640.0
-const PORTRAIT_COLUMN_MAX_WIDTH: float = 520.0
-const PORTRAIT_SIDE_MARGIN: float = 48.0
-const PORTRAIT_TOP_MARGIN: float = 56.0
-const PORTRAIT_BOTTOM_MARGIN: float = 76.0
+const PORTRAIT_LOGO_MAX_WIDTH: float = 420.0
+const PORTRAIT_COLUMN_MAX_WIDTH: float = 340.0
+const PORTRAIT_SIDE_MARGIN: float = 36.0
+const PORTRAIT_TOP_MARGIN: float = 52.0
+const PORTRAIT_BOTTOM_MARGIN: float = 48.0
 ## Space always kept between the UI and the screen's top/bottom edge.
 const EDGE_MARGIN: float = 24.0
 
-## The cream wash behind the UI that keeps it readable over the 3D town:
-## colour, strongest opacity, and how far past the UI it fades out.
-const SCRIM_COLOUR: Color = Color(1.0, 0.97, 0.9)
-const SCRIM_ALPHA: float = 0.82
-const SCRIM_FADE_DISTANCE: float = 220.0
+## The wash (or cut-paper sheet) behind the UI that keeps it readable over
+## the 3D town: strongest opacity, and how far past the UI it fades out.
+const SCRIM_ALPHA: float = 0.9
+const SCRIM_FADE_DISTANCE: float = 170.0
+## The paper sheet's scalloped edge: how far it reaches past the UI, and
+## the width and depth of each scallop.
+const SHEET_REACH: float = 58.0
+const SCALLOP_WIDTH: float = 46.0
+const SCALLOP_DEPTH: float = 13.0
+## Dusk laid over the town in the lantern look.
+const DUSK_COLOUR: Color = Color(0.05, 0.1, 0.2, 0.42)
 
-## Version label colour and distance from the corner.
-const VERSION_COLOUR: Color = Color(0.17, 0.18, 0.23, 0.7)
+## Version label's distance from the corner.
 const VERSION_MARGIN: float = 16.0
 
 ## Entrance animation: slide distance, length, stagger between buttons,
@@ -147,7 +146,7 @@ func _build_header() -> void:
 	_header.add_child(_logo)
 	_tag_line = Label.new()
 	_tag_line.text = TAG_LINE
-	_tag_line.add_theme_font_size_override(&"font_size", TAG_LINE_FONT_SIZE)
+	_tag_line.theme_type_variation = &"Strong"
 	_tag_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tag_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_header.add_child(_tag_line)
@@ -161,13 +160,16 @@ func _rebuild_actions() -> void:
 	var has_save: bool = SaveManager.has_save()
 	if has_save:
 		_primary_button = _add_primary_button(CONTINUE_TEXT, SaveSummary.describe(), _on_continue_pressed)
-		_add_secondary_button(NEW_GAME_TEXT, _on_new_game_pressed)
+		_add_secondary_button(NEW_GAME_TEXT, _on_new_game_pressed, "sparkle")
 	else:
 		_primary_button = _add_primary_button(NEW_GAME_TEXT, NEW_GAME_SUBTITLE, _on_new_game_pressed)
-	_add_secondary_button(SETTINGS_TEXT, _settings_panel.open)
-	_add_secondary_button(ABOUT_TEXT, _about_panel.open)
-	if _platform_has_quit():
-		_add_secondary_button(QUIT_TEXT, SceneRouter.quit_game)
+	var pair: HBoxContainer = HBoxContainer.new()
+	pair.add_theme_constant_override(&"separation", BUTTON_GAP)
+	_actions.add_child(pair)
+	for entry: Array in [[SETTINGS_TEXT, _settings_panel.open, "gear"], [ABOUT_TEXT, _about_panel.open, "info"]]:
+		var button: Button = _add_secondary_button(entry[0], entry[1], entry[2])
+		button.reparent(pair)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_link_focus_loop()
 
 
@@ -180,32 +182,25 @@ func _add_primary_button(title: String, subtitle: String, on_pressed: Callable) 
 	var lines: VBoxContainer = VBoxContainer.new()
 	lines.alignment = BoxContainer.ALIGNMENT_CENTER
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lines.add_theme_constant_override(&"separation", 0)
+	lines.add_theme_constant_override(&"separation", -4)
 	lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.add_child(lines)
-	lines.add_child(_make_button_line(title, PRIMARY_TITLE_FONT_SIZE, 1.0))
-	lines.add_child(_make_button_line(subtitle, PRIMARY_SUBTITLE_FONT_SIZE, PRIMARY_SUBTITLE_ALPHA))
+	lines.add_child(_make_button_line(UiStyle.heading(title), &"HeaderMedium"))
+	lines.add_child(_make_button_line(subtitle, &"Strong"))
 	_finish_button(button, on_pressed)
 	return button
 
 
-func _make_button_line(text: String, font_size: int, alpha: float) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override(&"font_size", font_size)
-	var colour: Color = PRIMARY_TEXT_COLOUR
-	colour.a = alpha
-	label.add_theme_color_override(&"font_color", colour)
-	return label
+func _make_button_line(text: String, variation: StringName) -> Label:
+	var made: Label = UiKit.label(text, variation)
+	made.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	made.add_theme_color_override(&"font_color", UiStyle.colour("on_primary"))
+	made.add_theme_color_override(&"font_outline_color", UiStyle.colour("on_primary"))
+	return made
 
 
-func _add_secondary_button(text: String, on_pressed: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	button.theme_type_variation = &"SecondaryButton"
+func _add_secondary_button(text: String, on_pressed: Callable, icon_name: String) -> Button:
+	var button: Button = UiKit.action_button(text, icon_name, &"SecondaryButton")
 	_finish_button(button, on_pressed)
 	return button
 
@@ -232,7 +227,6 @@ func _build_version_label() -> void:
 	_version_label = Label.new()
 	_version_label.text = GameInfo.get_version_label()
 	_version_label.theme_type_variation = &"Caption"
-	_version_label.add_theme_color_override(&"font_color", VERSION_COLOUR)
 	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version_label)
 	# Hidden playtest switch: tapping the version 7 times turns debug mode on.
@@ -336,7 +330,7 @@ func _place_header(top_left: Vector2, width: float, logo_height: float, tag_heig
 ## Height the tag line needs at [param width] (it may wrap on narrow columns).
 func _tag_line_height(width: float) -> float:
 	var font: Font = _tag_line.get_theme_font(&"font")
-	return font.get_multiline_string_size(TAG_LINE, HORIZONTAL_ALIGNMENT_CENTER, width, TAG_LINE_FONT_SIZE).y
+	return font.get_multiline_string_size(TAG_LINE, HORIZONTAL_ALIGNMENT_CENTER, width, UiStyle.text_size("body")).y
 
 
 func _place(control: Control, top_left: Vector2, control_size: Vector2) -> void:
@@ -344,25 +338,64 @@ func _place(control: Control, top_left: Vector2, control_size: Vector2) -> void:
 	control.size = control_size
 
 
-## The cream wash behind the UI: a band on the left in landscape, or bands
-## at the top and bottom in portrait, fading out towards the town.
+## What sits behind the UI: a cut-paper sheet with a scalloped edge
+## (paper), or a wash fading towards the town (toybox: lilac, lantern:
+## night blue, with dusk over the whole scene).
 func _draw_scrim() -> void:
 	var screen: Vector2 = _scrim.size
-	var solid: Color = SCRIM_COLOUR
-	solid.a = SCRIM_ALPHA
-	var clear: Color = SCRIM_COLOUR
-	clear.a = 0.0
+	if UiStyle.is_lantern():
+		_scrim.draw_rect(Rect2(Vector2.ZERO, screen), DUSK_COLOUR)
+	var header_bottom: float = _header.position.y + _header.size.y
+	var column_right: float = _actions.position.x + _actions.size.x
+	if UiStyle.is_paper():
+		if _is_portrait:
+			_paper_sheet(header_bottom + 26.0, screen.x, false)
+			_paper_sheet(_actions.position.y - 34.0, screen.x, true)
+		else:
+			_paper_sheet(column_right + SHEET_REACH, screen.y, false)
+		return
+	var solid: Color = Color(UiStyle.colour("scrim"), SCRIM_ALPHA)
+	var clear: Color = Color(UiStyle.colour("scrim"), 0.0)
 	if _is_portrait:
-		var header_bottom: float = _header.position.y + _header.size.y
-		_gradient_band(Rect2(0, 0, screen.x, header_bottom), Vector2.DOWN, solid, solid)
-		_gradient_band(Rect2(0, header_bottom, screen.x, SCRIM_FADE_DISTANCE), Vector2.DOWN, solid, clear)
+		_gradient_band(Rect2(0, 0, screen.x, header_bottom - 20.0), Vector2.DOWN, solid, solid)
+		_gradient_band(Rect2(0, header_bottom - 20.0, screen.x, SCRIM_FADE_DISTANCE), Vector2.DOWN, solid, clear)
 		var actions_top: float = _actions.position.y
-		_gradient_band(Rect2(0, actions_top - SCRIM_FADE_DISTANCE, screen.x, SCRIM_FADE_DISTANCE), Vector2.DOWN, clear, solid)
+		_gradient_band(Rect2(0, actions_top - SCRIM_FADE_DISTANCE * 0.7, screen.x, SCRIM_FADE_DISTANCE * 0.7), Vector2.DOWN, clear, solid)
 		_gradient_band(Rect2(0, actions_top, screen.x, screen.y - actions_top), Vector2.DOWN, solid, solid)
 	else:
-		var column_right: float = _actions.position.x + _actions.size.x
 		_gradient_band(Rect2(0, 0, column_right, screen.y), Vector2.RIGHT, solid, solid)
-		_gradient_band(Rect2(column_right, 0, SCRIM_FADE_DISTANCE * 1.5, screen.y), Vector2.RIGHT, solid, clear)
+		_gradient_band(Rect2(column_right, 0, SCRIM_FADE_DISTANCE * 1.6, screen.y), Vector2.RIGHT, solid, clear)
+
+
+## A paper sheet covering everything up to [param edge], along [param length],
+## with a scalloped ink-lined edge: to the left of it (landscape), or above
+## / below it (portrait).
+func _paper_sheet(edge: float, length: float, below: bool) -> void:
+	var curve: PackedVector2Array = []
+	var along: float = -SCALLOP_WIDTH
+	while along <= length + SCALLOP_WIDTH:
+		curve.append(Vector2(along, absf(sin(along / SCALLOP_WIDTH * PI)) * SCALLOP_DEPTH))
+		along += SCALLOP_WIDTH / 16.0
+	var points: PackedVector2Array = []
+	for point: Vector2 in curve:
+		if not _is_portrait:
+			points.append(Vector2(edge + point.y, point.x))
+		else:
+			points.append(Vector2(point.x, edge - point.y if below else edge + point.y))
+	var far: float = _scrim.size.y + 40.0 if below else -40.0
+	var sheet: PackedVector2Array = points.duplicate()
+	if _is_portrait:
+		sheet.append(Vector2(length + 60.0, far))
+		sheet.append(Vector2(-60.0, far))
+	else:
+		sheet.append(Vector2(far, length + 60.0))
+		sheet.append(Vector2(far, -60.0))
+	var shift: Vector2 = Vector2(0, -5) if below else (Vector2(0, 5) if _is_portrait else Vector2(5, 0))
+	_scrim.draw_set_transform(shift)
+	_scrim.draw_colored_polygon(sheet, Color(UiStyle.colour("ink"), 0.22))
+	_scrim.draw_set_transform(Vector2.ZERO)
+	_scrim.draw_colored_polygon(sheet, UiStyle.colour("scrim"))
+	_scrim.draw_polyline(points, UiStyle.colour("ink"), 2.0, true)
 
 
 ## A rectangle whose colour runs from [param from_colour] to [param to_colour]

@@ -14,33 +14,21 @@
 ##   ties them together, awaiting each animation before applying the next rule.
 extends MinigameBase
 
-## Warm café wall colour behind everything.
-const BACKGROUND_COLOUR: Color = Color(0.98, 0.86, 0.72)
-
 ## Margin around the whole layout.
-const SCREEN_MARGIN: int = 24
+const SCREEN_MARGIN: int = 14
 
 ## In portrait, extra room at the top so the shared pause button (top-right)
 ## does not cover the HUD.
-const PORTRAIT_TOP_MARGIN: int = 104
+const PORTRAIT_TOP_MARGIN: int = 66
 
 ## Gap between the HUD panel and the board.
-const LAYOUT_SPACING: int = 24
+const LAYOUT_SPACING: int = 14
 
 ## Width of the HUD column in landscape.
-const LANDSCAPE_HUD_WIDTH: float = 340.0
+const LANDSCAPE_HUD_WIDTH: float = 230.0
 
 ## Gap between HUD rows.
 const HUD_ROW_SPACING: int = 12
-
-## Font size of the big score / moves numbers.
-const BIG_NUMBER_FONT_SIZE: int = 56
-
-## Moves count turns this colour when few are left.
-const LOW_MOVES_COLOUR: Color = Color(0.86, 0.36, 0.2)
-
-## Normal colour of the HUD numbers.
-const NUMBER_COLOUR: Color = Color(0.3, 0.18, 0.12)
 
 ## "Few moves left" warning starts at this many moves.
 const LOW_MOVES_WARNING: int = 5
@@ -214,7 +202,7 @@ func _update_score() -> void:
 func _update_moves_label(animate: bool) -> void:
 	_moves_label.text = str(_round.moves_left)
 	var low: bool = _round.moves_left <= LOW_MOVES_WARNING
-	_moves_label.add_theme_color_override("font_color", LOW_MOVES_COLOUR if low else NUMBER_COLOUR)
+	_moves_label.add_theme_color_override("font_color", UiStyle.colour("negative") if low else UiStyle.colour("ink"))
 	if animate:
 		_moves_label.pivot_offset = _moves_label.size / 2.0
 		_moves_label.scale = Vector2.ONE * MOVES_BUMP_SCALE
@@ -225,7 +213,7 @@ func _update_moves_label(animate: bool) -> void:
 
 func _build_ui() -> void:
 	var background: ColorRect = ColorRect.new()
-	background.color = BACKGROUND_COLOUR
+	background.color = UiStyle.colour("game_bg")
 	background.set_anchors_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(background)
@@ -258,13 +246,14 @@ func _build_hud() -> Control:
 
 	var title: Label = Label.new()
 	title.text = display_title if not display_title.is_empty() else "Café Match"
+	title.text = UiStyle.heading(title.text)
 	title.theme_type_variation = &"HeaderMedium"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rows.add_child(title)
 
 	var counters: HBoxContainer = HBoxContainer.new()
 	counters.alignment = BoxContainer.ALIGNMENT_CENTER
-	counters.add_theme_constant_override("separation", LAYOUT_SPACING * 2)
+	counters.add_theme_constant_override("separation", 34)
 	rows.add_child(counters)
 	_score_label = _add_counter(counters, "Score")
 	_moves_label = _add_counter(counters, "Moves")
@@ -272,30 +261,31 @@ func _build_hud() -> Control:
 	_star_bar = Match3StarBar.new()
 	rows.add_child(_star_bar)
 
-	var goal: Label = Label.new()
-	goal.theme_type_variation = &"Caption"
-	goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var thresholds: Array[int] = get_star_thresholds()
-	goal.text = "2 stars at %s\n3 stars at %s" % [Hud.format_amount(thresholds[1]), Hud.format_amount(thresholds[2])]
-	rows.add_child(goal)
+	var goals: HBoxContainer = HBoxContainer.new()
+	goals.alignment = BoxContainer.ALIGNMENT_CENTER
+	goals.add_theme_constant_override("separation", 14)
+	rows.add_child(goals)
+	for stars: int in [2, 3]:
+		var pair: HBoxContainer = HBoxContainer.new()
+		pair.add_theme_constant_override("separation", 1)
+		goals.add_child(pair)
+		for _star: int in stars:
+			pair.add_child(UiIcons.create_rect("star", 14))
+		pair.add_child(UiKit.label(" " + Hud.format_amount(get_star_thresholds()[stars - 1]), &"Caption"))
 	return _hud_panel
 
 
 ## Adds a captioned big-number column to [param parent]; returns the number label.
 func _add_counter(parent: Control, caption_text: String) -> Label:
 	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", -4)
 	parent.add_child(column)
-	var caption: Label = Label.new()
-	caption.text = caption_text
-	caption.theme_type_variation = &"Caption"
+	var caption: Label = UiKit.label(caption_text, &"Overline")
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(caption)
-	var number: Label = Label.new()
-	number.text = "0"
+	var number: Label = UiKit.label("0", &"Number")
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	number.add_theme_font_size_override("font_size", BIG_NUMBER_FONT_SIZE)
-	number.add_theme_color_override("font_color", NUMBER_COLOUR)
+	number.add_theme_font_size_override("font_size", UiStyle.text_size("big_number"))
 	column.add_child(number)
 	return number
 
@@ -306,7 +296,7 @@ func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
 	_layout.vertical = portrait
 	_margin.add_theme_constant_override("margin_left", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_right", SCREEN_MARGIN)
+	_margin.add_theme_constant_override("margin_right", SCREEN_MARGIN if portrait else PORTRAIT_TOP_MARGIN)
 	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
 	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
 	_hud_panel.custom_minimum_size = Vector2(0.0, 0.0) if portrait else Vector2(LANDSCAPE_HUD_WIDTH, 0.0)

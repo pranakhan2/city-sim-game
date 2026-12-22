@@ -2,7 +2,7 @@
 ##
 ## Three mutually exclusive views:
 ## - Catalogue: category tabs (from data/city.json) and a scrolling row of
-##   building cards showing name, cost and lock state ("Level N").
+##   building cards showing picture, name, cost and lock state ("Level N").
 ##   Locked or unaffordable cards are disabled.
 ## - Placement bar: what is being placed, its cost, a hint/reason, and
 ##   Rotate / Cancel / Place buttons (touch players tap a cell, then Place).
@@ -35,25 +35,25 @@ const MENU_LAYER: int = 11
 ## Gap between panels and the screen edges.
 const SCREEN_MARGIN: int = 10
 
-## Size of one catalogue card (at least 48 px touch target either way).
-const CARD_SIZE: Vector2 = Vector2(176, 132)
+## Caption size of the stacked phone tabs.
+const TAB_CAPTION_SIZE: int = 11
 
-## Padding inside a card.
-const CARD_PADDING: int = 10
+## Widest the panels get.
+const MAX_WIDTH: float = 700.0
 
-## Font size of a card's building name.
-const CARD_NAME_FONT_SIZE: int = 22
+## Size of one catalogue card and of the building picture on it.
+const CARD_SIZE: Vector2 = Vector2(118, 126)
+const THUMB_SIZE: Vector2 = Vector2(102, 66)
 
 ## Height reserved for the scrolling card row (cards + scrollbar).
-const CARD_ROW_HEIGHT: float = 150.0
+const CARD_ROW_HEIGHT: float = 130.0
 
-## Narrowest the text column of the placement / bulldoze bars may get;
-## on narrow (portrait) screens the buttons wrap below instead of
-## squeezing the text into a sliver.
-const BAR_TEXT_MIN_WIDTH: float = 300.0
+## Narrowest the text column of the placement / bulldoze bars may get.
+const BAR_TEXT_MIN_WIDTH: float = 200.0
 
-## Colour of "Level N" on locked cards.
-const LOCK_TEXT_COLOUR: Color = Color(0.4, 0.4, 0.45)
+## Category id -> icon, and the look of a locked building's picture.
+const CATEGORY_ICONS: Dictionary = {"road": "road", "home": "home", "shop": "shop", "fun": "park", "decor": "decor"}
+const LOCKED_TINT: Color = Color(0.55, 0.55, 0.62, 0.55)
 
 ## Labels.
 const BULLDOZE_TEXT: String = "Bulldoze"
@@ -119,6 +119,16 @@ func _ready() -> void:
 func setup(city_map: CityMap) -> void:
 	_city_map = city_map
 	_build_tabs()
+	get_viewport().size_changed.connect(_fit_to_screen)
+	_fit_to_screen()
+
+
+## Panels stop growing at a comfortable reading width on tablets.
+func _fit_to_screen() -> void:
+	var width: float = minf(_catalogue.get_viewport_rect().size.x - SCREEN_MARGIN * 2.0, MAX_WIDTH)
+	for panel: Control in [_catalogue, _placement_bar, _bulldoze_bar]:
+		panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		panel.custom_minimum_size.x = width
 
 
 ## True while any build panel is visible.
@@ -194,19 +204,26 @@ func _build_catalogue() -> PanelContainer:
 	rows.add_child(_tab_header)
 	_cards_scroll = ScrollContainer.new()
 	_cards_scroll.custom_minimum_size.y = CARD_ROW_HEIGHT
+	_cards_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_cards_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rows.add_child(_cards_scroll)
 	_cards_row = HBoxContainer.new()
+	# Leaves room for the cards' own shadows.
+	_cards_row.add_theme_constant_override(&"separation", 9)
 	_cards_scroll.add_child(_cards_row)
 	return panel
 
 
 func _build_tabs() -> void:
 	var header: HFlowContainer = _tab_header
+	header.add_theme_constant_override(&"h_separation", 2)
 	for category: Dictionary in _city_map.get_categories():
 		var category_id: String = String(category.get("id", ""))
 		var tab: Button = Button.new()
-		tab.text = String(category.get("label", category_id))
+		tab.theme_type_variation = &"TabButton"
+		tab.icon = UiIcons.get_icon(CATEGORY_ICONS.get(category_id, "home"))
+		tab.custom_minimum_size = Vector2.ONE * UiStyle.TOUCH
+		tab.tooltip_text = String(category.get("label", category_id))
 		tab.toggle_mode = true
 		tab.button_group = _tab_group
 		tab.pressed.connect(_select_category.bind(category_id))
@@ -215,8 +232,12 @@ func _build_tabs() -> void:
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	header.add_child(_button(BULLDOZE_TEXT, bulldoze_chosen.emit))
-	header.add_child(_button(CLOSE_TEXT, close_requested.emit))
+	var bulldoze: Button = UiKit.icon_button("bulldoze", BULLDOZE_TEXT)
+	bulldoze.pressed.connect(bulldoze_chosen.emit)
+	header.add_child(bulldoze)
+	var close_button: Button = UiKit.icon_button("close", CLOSE_TEXT)
+	close_button.pressed.connect(close_requested.emit)
+	header.add_child(close_button)
 
 
 func _select_category(category_id: String) -> void:
@@ -224,8 +245,38 @@ func _select_category(category_id: String) -> void:
 	var tab: Button = _tab_buttons.get(category_id)
 	if tab != null:
 		tab.set_pressed_no_signal(true)
+	_label_tabs()
 	_refresh_cards()
 	_cards_scroll.scroll_horizontal = 0
+
+
+## Every tab shows its name on wide screens; on phones it sits under the icon.
+func _label_tabs() -> void:
+	var screen: Vector2 = _catalogue.get_viewport_rect().size
+	for category_id: String in _tab_buttons:
+		var tab: Button = _tab_buttons[category_id]
+		tab.text = tab.tooltip_text
+		if screen.x < screen.y:
+			_stack_tab(tab)
+
+
+## A phone tab: the icon over a small caption.
+func _stack_tab(tab: Button) -> void:
+	if tab.has_theme_font_size_override(&"font_size"):
+		return
+	tab.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tab.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	tab.add_theme_font_size_override(&"font_size", TAB_CAPTION_SIZE)
+	tab.add_theme_constant_override(&"icon_max_width", 20)
+	tab.add_theme_constant_override(&"h_separation", 0)
+	tab.custom_minimum_size = Vector2(UiStyle.TOUCH, 48.0)
+	for state: StringName in ThemeBuilder.BUTTON_STATES:
+		var box: StyleBox = ThemeBuilder.button_box("tab", state)
+		box.content_margin_left = 2.0
+		box.content_margin_right = 2.0
+		box.content_margin_top = 4.0
+		box.content_margin_bottom = 3.0
+		tab.add_theme_stylebox_override(state, box)
 
 
 func _refresh_cards() -> void:
@@ -240,31 +291,31 @@ func _build_card(definition: Dictionary) -> Button:
 	var building_id: String = String(definition.get("id", ""))
 	var card: Button = Button.new()
 	card.name = building_id
+	card.theme_type_variation = &"TileButton"
 	card.custom_minimum_size = CARD_SIZE
 	card.tooltip_text = String(definition.get("name", building_id))
 	var unlocked: bool = _city_map.is_unlocked(building_id)
-	card.disabled = not unlocked or not Economy.can_afford(_city_map.get_cost(building_id))
+	var affordable: bool = Economy.can_afford(_city_map.get_cost(building_id))
+	card.disabled = not unlocked or not affordable
 	card.pressed.connect(building_chosen.emit.bind(building_id))
 
-	var padding: MarginContainer = MarginContainer.new()
-	padding.set_anchors_preset(Control.PRESET_FULL_RECT)
-	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		padding.add_theme_constant_override("margin_" + side, CARD_PADDING)
-	card.add_child(padding)
 	var column: VBoxContainer = VBoxContainer.new()
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	padding.add_child(column)
-
-	var title: Label = Label.new()
-	title.text = String(definition.get("name", building_id))
+	column.add_theme_constant_override(&"separation", 1)
+	card.add_child(column)
+	var thumb: BuildingThumb = BuildingThumb.new(definition, THUMB_SIZE)
+	if not unlocked:
+		thumb.modulate = LOCKED_TINT
+	column.add_child(thumb)
+	var title: Label = UiKit.label(String(definition.get("name", building_id)), &"Strong")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.add_theme_font_size_override("font_size", CARD_NAME_FONT_SIZE)
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_theme_font_size_override(&"font_size", UiStyle.text_size("small"))
+	if not unlocked:
+		title.add_theme_color_override(&"font_color", UiStyle.colour("muted"))
 	column.add_child(title)
-
 	if unlocked:
 		var cost: CostRow = CostRow.new()
 		cost.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -279,14 +330,9 @@ func _lock_row(level: int) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(LockIcon.new())
-	var label: Label = Label.new()
-	label.text = LEVEL_TEXT % level
-	label.add_theme_font_size_override("font_size", CARD_NAME_FONT_SIZE)
-	label.add_theme_color_override("font_color", LOCK_TEXT_COLOUR)
-	label.add_theme_color_override("font_disabled_color", LOCK_TEXT_COLOUR)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(label)
+	row.add_theme_constant_override(&"separation", 4)
+	row.add_child(UiIcons.create_rect("lock", 15))
+	row.add_child(UiKit.label(LEVEL_TEXT % level, &"Caption"))
 	return row
 
 

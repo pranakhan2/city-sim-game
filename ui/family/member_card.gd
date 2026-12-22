@@ -1,8 +1,7 @@
 ## Card shown when the player taps a household resident: name, pronouns,
-## trait, life stage and age (with a bar through the stage), mood, what
-## they are doing, and two tabs - Needs (five need bars, Care actions
-## bought with supplies, Follow, Send to...) and Life (relationships and
-## family ties, People, Grow the family, Move to their own place).
+## trait, life stage and age, mood, what they are doing, five need meters,
+## their closest relationships, and the actions (care, Send to, People,
+## Grow the family, Move to their own place).
 ##
 ## Display only: [FamilyController] fills it in and reacts to its signals.
 ## It has a second, slim "send" mode with just a prompt and Cancel, used
@@ -34,68 +33,53 @@ const CARD_LAYER: int = 11
 
 ## Gap from the screen edges; card width limits.
 const SCREEN_MARGIN: int = 10
-const MAX_WIDTH: float = 1100.0
-const MIN_WIDTH: float = 560.0
-
-## Need bars: size, and columns of (name, bar) pairs in landscape / portrait.
-const BAR_SIZE: Vector2 = Vector2(170, 26)
-const NEED_NAME_MIN_WIDTH: float = 120.0
-const LANDSCAPE_NEED_PAIRS: int = 3
-const PORTRAIT_NEED_PAIRS: int = 2
-
-## Bars turn this colour when the need is below the seek threshold.
-const LOW_NEED_COLOUR: Color = Color(0.86, 0.3, 0.25)
-
-## Colour swatch next to the name.
-const SWATCH_SIZE: Vector2 = Vector2(32, 32)
+const MAX_WIDTH: float = 700.0
+## How many people the card lists on upright phones (the rest are under People).
+const PORTRAIT_PEOPLE: int = 2
+const PORTRAIT_POINTS: float = 54.0
+## Width of the relationships column beside the needs in landscape.
+const LIFE_COLUMN_WIDTH: float = 250.0
+## Most relationships listed on the card (the People panel has them all).
+const MAX_RELATIONSHIPS: int = 3
 
 const FOLLOW_TEXT: String = "Follow"
 const STOP_FOLLOW_TEXT: String = "Stop following"
-const SEND_TEXT: String = "Send to..."
+const SEND_TEXT: String = "Send to"
 const CLOSE_TEXT: String = "Close"
 const CANCEL_TEXT: String = "Cancel"
-const CARE_CAPTION: String = "Care:"
-const NEEDS_TAB_TEXT: String = "Needs"
-const LIFE_TAB_TEXT: String = "Life"
 const PEOPLE_TEXT: String = "People"
 const CHILD_TEXT: String = "Grow the family"
 const MOVE_OUT_TEXT: String = "Move to own place"
 const MOVE_OUT_CONFIRM_TEXT: String = "Tap again to move out"
-## Thin bar showing how far through their life stage they are.
-const AGE_BAR_HEIGHT: float = 10.0
-
-## Gap between the care actions and Follow / Send to.
-const ACTION_GROUP_GAP: float = 16.0
-
+var _name_row: HBoxContainer
+var _facts_row: HBoxContainer
+var _about: PanelContainer
 var _root: MarginContainer
 var _panel: PanelContainer
 var _details: VBoxContainer
 var _send_row: HBoxContainer
 var _send_label: Label
 var _title: Label
-var _swatch: Panel
-var _mood: Label
+var _portrait: TextureRect
+var _mood: PanelContainer
 var _trait: Label
 var _activity: Label
-var _need_grid: GridContainer
 var _life_label: Label
-var _age_bar: ProgressBar
-var _needs_box: VBoxContainer
+## Needs beside (landscape) or above (portrait) the relationships.
+var _columns: BoxContainer
+var _need_box: BoxContainer
 var _life_box: VBoxContainer
+var _people_rows: VBoxContainer
 var _life_lines: Label
-var _needs_tab: Button
-var _life_tab: Button
 var _child_button: Button
 var _move_out_button: Button
 var _people_button: Button
 var _follow_button: Button
 var _send_button: Button
 var _care_flow: HFlowContainer
-## Need id -> ProgressBar.
-var _bars: Dictionary = {}
-## Need id -> the bar's fill style (recoloured when low).
-var _bar_fills: Dictionary = {}
-## Action id -> {"button": Button, "cost": Dictionary, "price": CostRow}.
+## Need id -> NeedMeter.
+var _meters: Dictionary = {}
+## Action id -> {"button": Button, "cost": Dictionary}.
 var _care_buttons: Dictionary = {}
 
 
@@ -109,65 +93,45 @@ func _ready() -> void:
 
 # --- Public API ----------------------------------------------------------------------
 
-## Sets up the need bars (once). [param needs] holds {"id", "name", "colour"} per need.
+## Sets up the need meters (once). [param needs] holds {"id", "name", "colour"} per need.
 func set_need_rows(needs: Array[Dictionary]) -> void:
-	for child: Node in _need_grid.get_children():
+	for child: Node in _need_box.get_children():
+		_need_box.remove_child(child)
 		child.queue_free()
-	_bars.clear()
-	_bar_fills.clear()
+	_meters.clear()
 	for need: Dictionary in needs:
 		var need_id: String = String(need.get("id", ""))
-		var label: Label = Label.new()
-		label.text = String(need.get("name", need_id))
-		label.custom_minimum_size.x = NEED_NAME_MIN_WIDTH
-		label.theme_type_variation = &"Caption"
-		_need_grid.add_child(label)
-		var bar: ProgressBar = ProgressBar.new()
-		bar.custom_minimum_size = BAR_SIZE
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bar.show_percentage = false
-		bar.max_value = NeedsLogic.MAX_VALUE
-		var fill: StyleBoxFlat = _fill_style(bar, need.get("colour", Color.GRAY))
-		_need_grid.add_child(bar)
-		_bars[need_id] = bar
-		_bar_fills[need_id] = {"style": fill, "colour": need.get("colour", Color.GRAY)}
+		var meter: NeedMeter = NeedMeter.new(need_id, String(need.get("name", need_id)), need.get("colour", Color.GRAY))
+		_need_box.add_child(meter)
+		_meters[need_id] = meter
 
 
 ## Sets up the action row (once, before showing): the care buttons for
-## [param actions] (needs.json care actions), then Follow and Send to.
+## [param actions] (needs.json care actions), then Send to.
 func set_care_actions(actions: Array[Dictionary]) -> void:
 	for child: Node in _care_flow.get_children():
 		_care_flow.remove_child(child)
 		child.queue_free()
 	_care_buttons.clear()
-	var caption: Label = Label.new()
-	caption.text = CARE_CAPTION
-	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_care_flow.add_child(caption)
 	for action: Dictionary in actions:
 		var action_id: String = String(action.get("id", ""))
 		var cost: Dictionary = action.get("cost", {})
-		var pair: HBoxContainer = HBoxContainer.new()
-		var button: Button = Button.new()
-		button.text = String(action.get("name", action_id))
+		var button: Button = UiKit.cost_button(String(action.get("name", action_id)), action_id, cost)
 		button.pressed.connect(care_pressed.emit.bind(action_id))
-		pair.add_child(button)
-		var price: CostRow = CostRow.new()
-		price.set_amounts(cost)
-		price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		pair.add_child(price)
-		_care_flow.add_child(pair)
-		_care_buttons[action_id] = {"button": button, "cost": cost, "price": price}
-	_add_member_buttons()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_care_flow.add_child(button)
+		_care_buttons[action_id] = {"button": button, "cost": cost}
+	_send_button = UiKit.action_button(SEND_TEXT, "send", &"AccentButton")
+	_send_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_send_button.pressed.connect(send_pressed.emit)
+	_care_flow.add_child(_send_button)
 	_refresh_affordability()
 
 
 ## Shows the card for one member (details mode).
-func show_member(title: String, trait_text: String, colour: Color) -> void:
+func show_member(title: String, trait_text: String, _colour: Color) -> void:
 	_title.text = title
 	_trait.text = trait_text
-	(_swatch.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = colour
 	_details.visible = true
 	_send_row.visible = false
 	_fit_to_screen()
@@ -175,28 +139,49 @@ func show_member(title: String, trait_text: String, colour: Color) -> void:
 	show()
 
 
-## Updates the live parts: mood, activity and bars ([param needs]: id -> value).
-## Bars of needs below [param low_threshold] turn red.
+## The member's portrait.
+func set_portrait(clothes: Color, hair: Color, long_hair: bool) -> void:
+	_portrait.texture = UiIcons.get_portrait(clothes, hair, long_hair)
+
+
+## Updates the live parts: mood, activity and meters ([param needs]: id ->
+## value). Needs below [param low_threshold] are marked.
 func update_status(mood: String, activity: String, needs: Dictionary, low_threshold: float) -> void:
-	_mood.text = mood
+	(_mood.find_child("Text", true, false) as Label).text = mood
 	_activity.text = activity
-	for need_id: Variant in _bars:
+	for need_id: Variant in _meters:
 		var value: float = float(needs.get(need_id, 0.0))
-		(_bars[need_id] as ProgressBar).value = value
-		var fill: Dictionary = _bar_fills[need_id]
-		(fill["style"] as StyleBoxFlat).bg_color = LOW_NEED_COLOUR if value < low_threshold else fill["colour"]
+		(_meters[need_id] as NeedMeter).set_value(value, value < low_threshold)
 
 
-## Shows the life line ("Adult, 34 - she/her") and the bar through the
-## stage ([param progress] 0..1).
-func set_life(text: String, progress: float) -> void:
+## Shows the life line ("Adult, 34 - she/her").
+func set_life(text: String, _progress: float) -> void:
 	_life_label.text = text
-	_age_bar.value = progress
 
 
-## Fills the Life tab: [param lines] (relationships and family ties),
-## whether "Grow the family" and "Move to own place" are offered, and
-## whether "People" is (grown-ups only).
+## The closest people, as rows of portrait, name, stage and hearts
+## (see HouseholdPresenter.relationship_rows).
+func set_relationships(rows: Array[Dictionary]) -> void:
+	for child: Node in _people_rows.get_children():
+		_people_rows.remove_child(child)
+		child.queue_free()
+	_life_lines.visible = rows.is_empty()
+	for row_data: Dictionary in rows.slice(0, MAX_RELATIONSHIPS):
+		var row: HBoxContainer = HBoxContainer.new()
+		_people_rows.add_child(row)
+		row.add_child(UiKit.portrait(row_data["colour"], row_data["hair"], row_data["long_hair"], 30.0))
+		var words: VBoxContainer = VBoxContainer.new()
+		words.add_theme_constant_override(&"separation", -3)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(words)
+		words.add_child(UiKit.label(row_data["name"], &"Strong"))
+		words.add_child(UiKit.label(row_data["stage"], &"Caption"))
+		row.add_child(UiKit.hearts(row_data["closeness"]))
+	_fit_to_screen()
+
+
+## Fills the family part: [param lines] (shown while there are no
+## relationships), and which of the big life choices are offered.
 func set_life_details(lines: PackedStringArray, show_child: bool, show_move_out: bool, show_people: bool) -> void:
 	_life_lines.text = "\n".join(lines)
 	_child_button.visible = show_child
@@ -206,26 +191,26 @@ func set_life_details(lines: PackedStringArray, show_child: bool, show_move_out:
 		_move_out_button.text = MOVE_OUT_TEXT
 
 
-## True while the Life tab is showing.
+## True while relationships are showing (always, in this layout).
 func is_life_tab_open() -> bool:
-	return _life_box.visible
+	return visible
 
 
-## Shows the Needs tab ([param life] false) or the Life tab.
-func show_tab(life: bool) -> void:
-	_show_tab(life)
+## Kept for callers of the old two-tab card; everything fits on one now.
+func show_tab(_life: bool) -> void:
+	pass
 
 
-## Switches the Follow button's label.
+## Switches the Follow button's meaning.
 func set_following(following: bool) -> void:
-	_follow_button.text = STOP_FOLLOW_TEXT if following else FOLLOW_TEXT
+	_follow_button.tooltip_text = STOP_FOLLOW_TEXT if following else FOLLOW_TEXT
+	_follow_button.set_pressed_no_signal(following)
 
 
 ## Shows or hides Follow and Send to (the home interior has neither; its
 ## card keeps the care actions). Call after [method set_care_actions].
 func set_city_actions_visible(shown: bool) -> void:
-	if _follow_button != null:
-		_follow_button.visible = shown
+	_follow_button.visible = shown
 	if _send_button != null:
 		_send_button.visible = shown
 
@@ -282,81 +267,97 @@ func _build() -> void:
 	var column: VBoxContainer = VBoxContainer.new()
 	_panel.add_child(column)
 	_details = VBoxContainer.new()
+	_details.add_theme_constant_override(&"separation", 10)
 	column.add_child(_details)
 	_build_header(_details)
-	_trait = _wrapping_label(_details)
-	_trait.theme_type_variation = &"Caption"
-	_build_life_line(_details)
-	_activity = _wrapping_label(_details)
-	_build_tabs(_details)
-	_needs_box = VBoxContainer.new()
-	_details.add_child(_needs_box)
-	_need_grid = GridContainer.new()
-	_need_grid.add_theme_constant_override("h_separation", 12)
-	_need_grid.add_theme_constant_override("v_separation", 6)
-	_needs_box.add_child(_need_grid)
-	# One flowing row: care actions, then Follow / Send to. Fits on one line
-	# in landscape and wraps in portrait.
+	_columns = BoxContainer.new()
+	_columns.add_theme_constant_override(&"separation", 12)
+	_details.add_child(_columns)
+	_build_needs(_columns)
+	_build_life_box(_columns)
 	_care_flow = HFlowContainer.new()
-	_needs_box.add_child(_care_flow)
-	_build_life_box(_details)
+	_details.add_child(_care_flow)
 	_build_send_row(column)
-	_show_tab(false)
 
 
-func _build_life_line(parent: Control) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
-	parent.add_child(row)
-	_life_label = Label.new()
-	_life_label.theme_type_variation = &"Caption"
-	row.add_child(_life_label)
-	_age_bar = ProgressBar.new()
-	_age_bar.max_value = 1.0
-	_age_bar.step = 0.0
-	_age_bar.show_percentage = false
-	_age_bar.custom_minimum_size = Vector2(140.0, AGE_BAR_HEIGHT)
-	_age_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_age_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_age_bar)
+func _build_header(parent: Control) -> void:
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override(&"separation", 10)
+	parent.add_child(header)
+	_portrait = UiIcons.create_rect("star", PORTRAIT_POINTS)
+	header.add_child(_portrait)
+	var words: VBoxContainer = VBoxContainer.new()
+	words.add_theme_constant_override(&"separation", 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(words)
+	var name_row: HBoxContainer = HBoxContainer.new()
+	words.add_child(name_row)
+	_name_row = name_row
+	_title = UiKit.label("", &"HeaderMedium")
+	name_row.add_child(_title)
+	_mood = UiKit.tag("", "", "positive")
+	name_row.add_child(_mood)
+	_life_label = UiKit.label("", &"Caption")
+	_facts_row = HBoxContainer.new()
+	words.add_child(_facts_row)
+	_facts_row.add_child(_life_label)
+	_activity = UiKit.label("", &"Caption")
+	_activity.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	words.add_child(_activity)
+	_follow_button = UiKit.icon_button("follow", FOLLOW_TEXT)
+	_follow_button.toggle_mode = true
+	_follow_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_follow_button.pressed.connect(follow_pressed.emit)
+	header.add_child(_follow_button)
+	var close_button: Button = UiKit.icon_button("close", CLOSE_TEXT)
+	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close_button.pressed.connect(close)
+	header.add_child(close_button)
 
 
-func _build_tabs(parent: Control) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
-	parent.add_child(row)
-	var group: ButtonGroup = ButtonGroup.new()
-	_needs_tab = Button.new()
-	_needs_tab.text = NEEDS_TAB_TEXT
-	_needs_tab.toggle_mode = true
-	_needs_tab.button_group = group
-	_needs_tab.pressed.connect(_show_tab.bind(false))
-	row.add_child(_needs_tab)
-	_life_tab = Button.new()
-	_life_tab.text = LIFE_TAB_TEXT
-	_life_tab.toggle_mode = true
-	_life_tab.button_group = group
-	_life_tab.pressed.connect(_show_tab.bind(true))
-	row.add_child(_life_tab)
+func _build_needs(parent: Control) -> void:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override(&"separation", 7)
+	parent.add_child(column)
+	column.add_child(UiKit.section("Needs"))
+	_need_box = BoxContainer.new()
+	_need_box.vertical = not UiStyle.is_toybox()
+	_need_box.add_theme_constant_override(&"separation", 2)
+	column.add_child(_need_box)
+	_about = PanelContainer.new()
+	_about.theme_type_variation = &"InsetPanel"
+	column.add_child(_about)
+	_trait = UiKit.paragraph("", &"Caption")
+	_about.add_child(_trait)
 
 
 func _build_life_box(parent: Control) -> void:
 	_life_box = VBoxContainer.new()
+	_life_box.add_theme_constant_override(&"separation", 6)
 	parent.add_child(_life_box)
-	_life_lines = _wrapping_label(_life_box)
-	var buttons: HFlowContainer = HFlowContainer.new()
+	_life_box.add_child(UiKit.section("Close to"))
+	_people_rows = VBoxContainer.new()
+	_people_rows.add_theme_constant_override(&"separation", 6)
+	_life_box.add_child(_people_rows)
+	_life_lines = UiKit.paragraph("", &"Caption")
+	_life_box.add_child(_life_lines)
+	var buttons: HBoxContainer = HBoxContainer.new()
 	_life_box.add_child(buttons)
-	_people_button = Button.new()
-	_people_button.text = PEOPLE_TEXT
-	_people_button.theme_type_variation = &"AccentButton"
+	_people_button = UiKit.action_button(PEOPLE_TEXT, "people")
 	_people_button.pressed.connect(people_pressed.emit)
 	buttons.add_child(_people_button)
 	_child_button = Button.new()
 	_child_button.text = CHILD_TEXT
 	_child_button.pressed.connect(child_pressed.emit)
 	buttons.add_child(_child_button)
+	for button: Button in [_people_button, _child_button]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_move_out_button = Button.new()
 	_move_out_button.text = MOVE_OUT_TEXT
 	_move_out_button.pressed.connect(_on_move_out_pressed)
-	buttons.add_child(_move_out_button)
+	_life_box.add_child(_move_out_button)
 
 
 ## A big change, so it asks for a second tap.
@@ -368,60 +369,11 @@ func _on_move_out_pressed() -> void:
 		_move_out_button.text = MOVE_OUT_CONFIRM_TEXT
 
 
-func _show_tab(life: bool) -> void:
-	_needs_box.visible = not life
-	_life_box.visible = life
-	_needs_tab.set_pressed_no_signal(not life)
-	_life_tab.set_pressed_no_signal(life)
-	_move_out_button.text = MOVE_OUT_TEXT
-
-
-func _build_header(parent: Control) -> void:
-	var header: HBoxContainer = HBoxContainer.new()
-	parent.add_child(header)
-	_swatch = Panel.new()
-	_swatch.custom_minimum_size = SWATCH_SIZE
-	_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var circle: StyleBoxFlat = StyleBoxFlat.new()
-	circle.set_corner_radius_all(int(SWATCH_SIZE.x / 2.0))
-	_swatch.add_theme_stylebox_override("panel", circle)
-	header.add_child(_swatch)
-	_title = Label.new()
-	_title.theme_type_variation = &"HeaderMedium"
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(_title)
-	_mood = Label.new()
-	_mood.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(_mood)
-	var close_button: Button = Button.new()
-	close_button.text = CLOSE_TEXT
-	close_button.pressed.connect(close)
-	header.add_child(close_button)
-
-
-## Follow and Send to, appended after the care actions in the action row.
-func _add_member_buttons() -> void:
-	var spacer: Control = Control.new()
-	spacer.custom_minimum_size.x = ACTION_GROUP_GAP
-	_care_flow.add_child(spacer)
-	_follow_button = Button.new()
-	_follow_button.text = FOLLOW_TEXT
-	_follow_button.pressed.connect(follow_pressed.emit)
-	_care_flow.add_child(_follow_button)
-	_send_button = Button.new()
-	_send_button.text = SEND_TEXT
-	_send_button.theme_type_variation = &"AccentButton"
-	_send_button.pressed.connect(send_pressed.emit)
-	_care_flow.add_child(_send_button)
-
-
 func _build_send_row(parent: Control) -> void:
 	_send_row = HBoxContainer.new()
 	parent.add_child(_send_row)
-	_send_label = Label.new()
-	_send_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_send_label = UiKit.paragraph("")
 	_send_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_send_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_send_row.add_child(_send_label)
 	var cancel: Button = Button.new()
 	cancel.text = CANCEL_TEXT
@@ -430,41 +382,28 @@ func _build_send_row(parent: Control) -> void:
 	_send_row.visible = false
 
 
-## Picks the card width and need-bar columns for the current screen shape.
+## Side by side on wide screens, stacked on upright phones.
 func _fit_to_screen() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	var portrait: bool = screen.y > screen.x
-	_need_grid.columns = (PORTRAIT_NEED_PAIRS if portrait else LANDSCAPE_NEED_PAIRS) * 2
-	var width: float = clampf(screen.x - SCREEN_MARGIN * 2.0, MIN_WIDTH, MAX_WIDTH)
-	_panel.custom_minimum_size.x = width
-	_trait.custom_minimum_size.x = width * 0.8
-	_activity.custom_minimum_size.x = width * 0.8
-	_life_lines.custom_minimum_size.x = width * 0.8
-	_send_label.custom_minimum_size.x = width * 0.6
-
-
-func _fill_style(bar: ProgressBar, colour: Color) -> StyleBoxFlat:
-	var base: StyleBox = bar.get_theme_stylebox("fill")
-	var style: StyleBoxFlat = base.duplicate() if base is StyleBoxFlat else StyleBoxFlat.new()
-	style.bg_color = colour
-	bar.add_theme_stylebox_override("fill", style)
-	return style
+	_columns.vertical = portrait
+	_about.visible = not portrait
+	var mood_home: Node = _facts_row if portrait else _name_row
+	if _mood.get_parent() != mood_home:
+		_mood.get_parent().remove_child(_mood)
+		mood_home.add_child(_mood)
+	(_follow_button.get_parent() as HBoxContainer).add_theme_constant_override(&"separation", 5 if portrait else 10)
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if portrait else TextServer.OVERRUN_NO_TRIMMING
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL if portrait else Control.SIZE_FILL
+	_life_label.text_overrun_behavior = _title.text_overrun_behavior
+	_life_label.size_flags_horizontal = _title.size_flags_horizontal
+	for index: int in _people_rows.get_child_count():
+		(_people_rows.get_child(index) as Control).visible = not portrait or index < PORTRAIT_PEOPLE
+	_life_box.custom_minimum_size.x = 0.0 if portrait else LIFE_COLUMN_WIDTH
+	_panel.custom_minimum_size.x = minf(screen.x - SCREEN_MARGIN * 2.0, MAX_WIDTH)
 
 
 func _refresh_affordability(enabled: bool = true) -> void:
-	if not enabled:
-		for entry: Dictionary in _care_buttons.values():
-			(entry["button"] as Button).disabled = true
-		return
-	var actions_allowed: bool = _send_button != null and not _send_button.disabled
+	var allowed: bool = enabled and (_send_button == null or not _send_button.disabled)
 	for entry: Dictionary in _care_buttons.values():
-		(entry["button"] as Button).disabled = not actions_allowed or not Economy.can_afford(entry["cost"])
-		# Red amounts explain why a care button is greyed out.
-		(entry["price"] as CostRow).set_amounts(entry["cost"], true)
-
-
-func _wrapping_label(parent: Control) -> Label:
-	var label: Label = Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(label)
-	return label
+		UiKit.set_cost_button_enabled(entry["button"], allowed and Economy.can_afford(entry["cost"]))

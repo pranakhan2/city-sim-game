@@ -300,8 +300,7 @@ static func is_play_building(definition: Dictionary) -> bool:
 
 ## The shared "play" accent colour (data/markers.json "play_accent_colour").
 static func get_play_accent_colour() -> Color:
-	var hex: String = String(GameData.get_table(MARKERS_TABLE).get("play_accent_colour", ""))
-	return Color.from_string(hex, FALLBACK_PLAY_ACCENT)
+	return UiStyle.colour("play")
 
 
 ## A placeholder furniture piece for [param definition] (a

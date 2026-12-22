@@ -7,29 +7,8 @@
 class_name Match3StarBar
 extends Control
 
-## Height of the bar itself.
-const BAR_HEIGHT: float = 22.0
-
 ## Outer radius of a star marker.
-const STAR_RADIUS: float = 22.0
-
-## Bar background.
-const TRACK_COLOUR: Color = Color(0.85, 0.8, 0.72)
-
-## Bar fill.
-const FILL_COLOUR: Color = Color(0.96, 0.55, 0.3)
-
-## Earned star.
-const STAR_LIT_COLOUR: Color = Color(1.0, 0.8, 0.2)
-
-## Star not yet earned.
-const STAR_DIM_COLOUR: Color = Color(0.78, 0.76, 0.74)
-
-## Star outline.
-const STAR_OUTLINE_COLOUR: Color = Color(0.45, 0.32, 0.15)
-
-## Star outline width.
-const STAR_OUTLINE_WIDTH: float = 3.0
+const STAR_RADIUS: float = 13.0
 
 ## How quickly the displayed fill catches up with the score (per second, 0..1 blend rate).
 const FILL_CATCH_UP_RATE: float = 6.0
@@ -44,12 +23,12 @@ var _thresholds: Array[int] = [0, 1, 2]
 var _score: int = 0
 var _shown_score: float = 0.0
 var _star_pop: Array[float] = [0.0, 0.0, 0.0]
-var _track_style: StyleBoxFlat = _make_bar_style(TRACK_COLOUR)
-var _fill_style: StyleBoxFlat = _make_bar_style(FILL_COLOUR)
+var _track_style: StyleBox = ThemeBuilder.bar_box(true, UiStyle.colour("track"))
+var _fill_style: StyleBox = ThemeBuilder.bar_box(false, UiStyle.colour("play"))
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(0.0, STAR_RADIUS * 2.0 + STAR_OUTLINE_WIDTH * 2.0)
+	custom_minimum_size = Vector2(0.0, STAR_RADIUS * 2.0 + 4.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -86,7 +65,8 @@ func _draw() -> void:
 	var left: float = STAR_RADIUS
 	var right: float = size.x - STAR_RADIUS
 	var centre_y: float = size.y / 2.0
-	var track: Rect2 = Rect2(left, centre_y - BAR_HEIGHT / 2.0, right - left, BAR_HEIGHT)
+	var bar_height: float = float(UiStyle.metric("bar"))
+	var track: Rect2 = Rect2(left, centre_y - bar_height / 2.0, right - left, bar_height)
 	draw_style_box(_track_style, track)
 	var fill_ratio: float = clampf(_shown_score / full_score, 0.0, 1.0)
 	if fill_ratio > 0.0:
@@ -96,12 +76,4 @@ func _draw() -> void:
 		var lit: bool = star_index == 0 or _shown_score >= float(_thresholds[star_index])
 		var radius: float = STAR_RADIUS * (1.0 + (STAR_POP_SCALE - 1.0) * _star_pop[star_index])
 		var centre: Vector2 = Vector2(lerpf(left, right, ratio), centre_y)
-		var points: PackedVector2Array = Match3Shapes.star(centre, radius)
-		Match3Shapes.draw_outlined(self, points, STAR_LIT_COLOUR if lit else STAR_DIM_COLOUR, STAR_OUTLINE_COLOUR, STAR_OUTLINE_WIDTH)
-
-
-static func _make_bar_style(colour: Color) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = colour
-	style.set_corner_radius_all(int(BAR_HEIGHT / 2.0))
-	return style
+		draw_texture_rect(UiIcons.get_icon("star" if lit else "star_off"), Rect2(centre - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false)
