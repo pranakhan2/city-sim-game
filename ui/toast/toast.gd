@@ -9,16 +9,19 @@ extends CanvasLayer
 ## Above the HUD and build panels, below scene fades.
 const TOAST_LAYER: int = 20
 
-## Distance from the top of the screen (clears the HUD bar, which wraps
-## onto two rows in portrait).
+## Distance from the top of the screen until [method set_area] is called
+## (clears a HUD bar on two rows).
 const TOP_OFFSET: float = 185.0
 
 ## Seconds a message stays fully visible, and fade in/out time.
 const HOLD_SECONDS: float = 2.2
 const FADE_SECONDS: float = 0.25
 
-## Messages longer than this many pixels wrap.
+## Messages longer than this many pixels (or than the space there is) wrap.
 const MAX_WIDTH: float = 620.0
+
+## Gap kept on both sides of a message, including the panel's padding.
+const SIDE_ROOM: float = 80.0
 
 ## Most messages kept waiting; older extras are dropped so a burst of
 ## failures never backs up for ages.
@@ -51,10 +54,11 @@ func _ready() -> void:
 	_panel.add_child(_label)
 
 
-## Moves messages down to start at [param top] pixels (never above the
-## default [constant TOP_OFFSET]), e.g. below the onboarding hint.
-func set_top_offset(top: float) -> void:
-	_column.offset_top = maxf(TOP_OFFSET, top)
+## Shows messages below [param top] and centred in the space right of
+## [param left], e.g. under the HUD and beside the onboarding hint.
+func set_area(top: float, left: float = 0.0) -> void:
+	_column.offset_top = top
+	_column.offset_left = left
 
 
 ## Queues [param text] to be shown for a couple of seconds.
@@ -75,7 +79,7 @@ func _show_next() -> void:
 	_queue.remove_at(0)
 	# Width: as wide as the text needs, but wrap long messages.
 	var text_width: float = _label.get_theme_font("font").get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _label.get_theme_font_size("font_size")).x
-	_label.custom_minimum_size.x = minf(text_width, MAX_WIDTH)
+	_label.custom_minimum_size.x = minf(text_width, minf(MAX_WIDTH, _column.size.x - SIDE_ROOM))
 	var tween: Tween = create_tween()
 	tween.tween_property(_panel, "modulate:a", 1.0, FADE_SECONDS)
 	tween.tween_interval(HOLD_SECONDS)

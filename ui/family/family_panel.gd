@@ -24,9 +24,7 @@ signal child_pressed
 ## Same layer as the building info card and member card.
 const PANEL_LAYER: int = 11
 
-const SCREEN_MARGIN: int = 10
-const MIN_WIDTH: float = 560.0
-const MAX_WIDTH: float = 760.0
+const MAX_WIDTH: float = 860.0
 
 ## Colour dot at the start of each row.
 const DOT_SIZE: Vector2 = Vector2(28, 28)
@@ -38,6 +36,7 @@ const CHILD_TEXT: String = "Grow the family"
 ## "Ada - Content - lowest: Hunger 41"
 const ROW_FORMAT: String = "%s  -  %s  -  lowest: %s %d"
 
+var _sheet: BottomSheet
 var _panel: PanelContainer
 var _title: Label
 var _summary: Label
@@ -46,22 +45,17 @@ var _rows: VBoxContainer
 
 func _ready() -> void:
 	layer = PANEL_LAYER
-	var root: MarginContainer = MarginContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	root.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
-	add_child(root)
+	_sheet = BottomSheet.new()
+	add_child(_sheet)
 	_panel = PanelContainer.new()
-	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	root.add_child(_panel)
+	_sheet.add_panel(_panel, func() -> float: return MAX_WIDTH)
 	var column: VBoxContainer = VBoxContainer.new()
 	_panel.add_child(column)
 	_title = Label.new()
 	_title.theme_type_variation = &"HeaderMedium"
 	column.add_child(_title)
 	_summary = Label.new()
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_summary)
 	_rows = VBoxContainer.new()
 	column.add_child(_rows)
@@ -91,8 +85,6 @@ func show_family(title: String, summary: String, members: Array[Dictionary]) -> 
 		child.queue_free()
 	for member: Dictionary in members:
 		_rows.add_child(_member_row(member))
-	var screen: Vector2 = _panel.get_viewport().get_visible_rect().size
-	_panel.custom_minimum_size.x = clampf(screen.x - SCREEN_MARGIN * 2.0, minf(MIN_WIDTH, screen.x - SCREEN_MARGIN * 2.0), MAX_WIDTH)
 	if not visible: AudioManager.play("panel_open")
 	show()
 
@@ -125,6 +117,7 @@ func _member_row(member: Dictionary) -> HBoxContainer:
 	var button: Button = Button.new()
 	button.text = ROW_FORMAT % [member.get("name", ""), member.get("mood", ""), member.get("lowest_need_name", ""), int(member.get("lowest_value", 0))]
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(member_chosen.emit.bind(String(member.get("id", ""))))
 	row.add_child(button)

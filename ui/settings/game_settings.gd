@@ -3,7 +3,8 @@
 ##
 ## Kept apart from SaveManager's save on purpose: resetting the save never
 ## resets someone's camera preferences. It holds camera options, the
-## music / sound-effect volumes (applied by AudioManager), the household's
+## music / sound-effect volumes (applied by AudioManager), the interface
+## size (applied by UiScale), the household's
 ## "Pause aging" choice and the debug
 ## mode's preferences (owned by DebugMode).
 ##
@@ -41,6 +42,11 @@ const DEFAULT_MUTED: bool = false
 const SECTION_FAMILY: String = "family"
 const KEY_PAUSE_AGING: String = "pause_aging"
 const DEFAULT_PAUSE_AGING: bool = false
+
+## Display section: the Interface size step (index into
+## UiScaleRules.SIZE_FACTORS).
+const SECTION_DISPLAY: String = "display"
+const KEY_INTERFACE_SIZE: String = "interface_size"
 
 ## Debug-mode section (see core/debug/debug_mode.gd). Keys are owned by
 ## DebugMode; values are read and written through the two helpers below.
@@ -111,6 +117,18 @@ static func is_aging_paused() -> bool:
 ## Saves the Pause aging choice.
 static func set_aging_paused(paused: bool) -> void:
 	_store(SECTION_FAMILY, KEY_PAUSE_AGING, paused)
+
+
+## The chosen Interface size step (see [UiScaleRules]). Use
+## UiScale.set_interface_size to change it (that also applies it).
+static func get_interface_size() -> int:
+	return clampi(int(_load().get_value(SECTION_DISPLAY, KEY_INTERFACE_SIZE, UiScaleRules.RECOMMENDED_SIZE)),
+		0, UiScaleRules.SIZE_FACTORS.size() - 1)
+
+
+## Saves the Interface size step.
+static func set_interface_size(index: int) -> void:
+	_store(SECTION_DISPLAY, KEY_INTERFACE_SIZE, clampi(index, 0, UiScaleRules.SIZE_FACTORS.size() - 1))
 
 
 ## Copies the camera preferences onto [param camera_rig].

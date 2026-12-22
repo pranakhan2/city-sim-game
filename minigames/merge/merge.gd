@@ -46,6 +46,9 @@ const LANDSCAPE_SIDE_WIDTH: float = 250.0
 ## Supply crate size in portrait (wider so it is an easy target under the bench).
 const PORTRAIT_CRATE_SIZE: Vector2 = Vector2(320.0, 110.0)
 
+## Tallest the crate gets in landscape, so it stays crate-shaped on tablets.
+const MAX_CRATE_HEIGHT: float = 230.0
+
 ## Font size of the big score / time numbers and their normal colour.
 const BIG_NUMBER_FONT_SIZE: int = 48
 
@@ -482,7 +485,11 @@ func _add_counter(parent: Control, caption_text: String) -> Label:
 ## The blocks are re-parented only when the orientation actually flips.
 func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
+	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
+	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
 	if _layout_built and portrait == _portrait:
+		if not portrait:
+			_fit_crate()
 		return
 	_layout_built = true
 	_portrait = portrait
@@ -494,11 +501,10 @@ func _update_layout() -> void:
 
 	_layout.vertical = portrait
 	_orders_box.vertical = not portrait
-	_margin.add_theme_constant_override("margin_left", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_right", SCREEN_MARGIN)
 	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
 	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
 	_how_to_label.visible = not portrait
+	_hud_panel.size_flags_vertical = Control.SIZE_FILL if portrait else Control.SIZE_SHRINK_CENTER
 
 	if portrait:
 		_hud_panel.custom_minimum_size = Vector2.ZERO
@@ -510,9 +516,8 @@ func _update_layout() -> void:
 	else:
 		_hud_panel.custom_minimum_size = Vector2(LANDSCAPE_HUD_WIDTH, 0.0)
 		_side_column.custom_minimum_size = Vector2(LANDSCAPE_SIDE_WIDTH, 0.0)
-		_crate.custom_minimum_size = MergeSupplyCrate.MIN_CRATE_SIZE
 		_crate.size_flags_horizontal = Control.SIZE_FILL
-		_crate.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_fit_crate()
 		var pause_room: Control = _side_column.get_node_or_null("PauseRoom")
 		if pause_room == null:
 			pause_room = Control.new()
@@ -524,3 +529,11 @@ func _update_layout() -> void:
 			_side_column.add_child(child)
 		for child: Control in [_hud_panel, _board_view, _side_column]:
 			_layout.add_child(child)
+
+
+## Landscape: the crate fills the column below the orders on short screens
+## and stops growing at [constant MAX_CRATE_HEIGHT] on tall ones.
+func _fit_crate() -> void:
+	var tall_screen: bool = size.y >= UiScale.ROOMY_SHORT_UNITS
+	_crate.custom_minimum_size = Vector2(MergeSupplyCrate.MIN_CRATE_SIZE.x, MAX_CRATE_HEIGHT) if tall_screen else MergeSupplyCrate.MIN_CRATE_SIZE
+	_crate.size_flags_vertical = Control.SIZE_FILL if tall_screen else Control.SIZE_EXPAND_FILL

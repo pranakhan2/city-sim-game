@@ -27,8 +27,13 @@ const CHIP_ICON_FONT_SIZE: int = 24
 ## Smallest width of a chip's amount so the HUD does not jitter as numbers grow.
 const CHIP_AMOUNT_MIN_WIDTH: float = 90.0
 
+## Used instead when everything would only just not fit on one row, with
+## the gap between items.
+const TIGHT_AMOUNT_MIN_WIDTH: float = 56.0
+const TIGHT_SEPARATION: int = 8
+
 ## Size of the xp progress bar.
-const XP_BAR_SIZE: Vector2 = Vector2(160, 18)
+const XP_BAR_SIZE: Vector2 = Vector2(136, 18)
 
 ## How much a value "pops" when it changes, and for how long.
 const PULSE_SCALE: float = 1.25
@@ -59,6 +64,7 @@ var _right_buttons: HBoxContainer
 var _action_buttons: HBoxContainer
 var _system_buttons: HBoxContainer
 var _bar: HFlowContainer
+var _resource_panel: PanelContainer
 var _resource_row: HBoxContainer
 var _root: MarginContainer
 
@@ -68,8 +74,9 @@ func _ready() -> void:
 	_build()
 	_apply_safe_area()
 	get_viewport().size_changed.connect(_apply_safe_area)
-	get_viewport().size_changed.connect(_fit_button_rows)
+	get_viewport().size_changed.connect(_fit_to_width)
 	_refresh_all()
+	_fit_to_width()
 	EventBus.resources_changed.connect(_on_resources_changed)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
 	EventBus.city_xp_changed.connect(_on_city_xp_changed)
@@ -85,7 +92,7 @@ func add_action_button(text: String, on_pressed: Callable) -> Button:
 	button.text = text
 	button.pressed.connect(on_pressed)
 	_action_buttons.add_child(button)
-	_fit_button_rows.call_deferred()
+	_fit_to_width.call_deferred()
 	return button
 
 
@@ -93,6 +100,7 @@ func add_action_button(text: String, on_pressed: Callable) -> Button:
 ## of the resource bar, so it stays on the first row even in portrait.
 func add_status_control(control: Control) -> void:
 	_resource_row.add_child(control)
+	_fit_to_width.call_deferred()
 
 
 ## Y coordinate (pixels) of the bottom of the HUD bar, so screens can
@@ -128,7 +136,8 @@ func _build() -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bar)
 
-	bar.add_child(_build_resource_panel())
+	_resource_panel = _build_resource_panel()
+	bar.add_child(_resource_panel)
 
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -241,10 +250,14 @@ func _apply_safe_area() -> void:
 		_root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN + roundi(float(insets[side])))
 
 
-## Puts the level chip + Menu back beside the action buttons when the row
-## fits the screen, or on a row of their own when it does not.
-func _fit_button_rows() -> void:
+## Lays the bar out for the screen: one row if at all possible (closing up
+## the gaps first if that is what it takes), else the buttons on a second
+## row, else the level chip and Menu on a third.
+func _fit_to_width() -> void:
 	var available: float = _root.get_viewport_rect().size.x - _root.get_theme_constant("margin_left") - _root.get_theme_constant("margin_right")
+	_set_tight(false)
+	if _one_row_width() > available:
+		_set_tight(true)
 	var together: float = _action_buttons.get_combined_minimum_size().x + _system_buttons.get_combined_minimum_size().x \
 		+ _right_buttons.get_theme_constant("separation")
 	var split: bool = together > available
@@ -254,6 +267,24 @@ func _fit_button_rows() -> void:
 	elif not split and _system_buttons.get_parent() == _bar:
 		_bar.remove_child(_system_buttons)
 		_right_buttons.add_child(_system_buttons)
+
+
+## Width of the whole bar on a single row, at the current tightness.
+func _one_row_width() -> float:
+	return _resource_panel.get_combined_minimum_size().x + _action_buttons.get_combined_minimum_size().x \
+		+ _system_buttons.get_combined_minimum_size().x + _right_buttons.get_theme_constant("separation") \
+		+ _bar.get_theme_constant("h_separation") * 2.0
+
+
+## Closes up (or restores) the gaps between the bar's items.
+func _set_tight(tight: bool) -> void:
+	for row: HBoxContainer in [_resource_row, _right_buttons, _action_buttons, _system_buttons]:
+		if tight:
+			row.add_theme_constant_override("separation", TIGHT_SEPARATION)
+		else:
+			row.remove_theme_constant_override("separation")
+	for label: Label in _amount_labels.values():
+		label.custom_minimum_size.x = TIGHT_AMOUNT_MIN_WIDTH if tight else CHIP_AMOUNT_MIN_WIDTH
 
 
 # --- Updating ----------------------------------------------------------------
@@ -272,6 +303,7 @@ func _on_resources_changed(resources: Dictionary) -> void:
 		var new_text: String = format_amount(int(resources.get(resource_id, 0)))
 		if label.text != new_text:
 			label.text = new_text
+			_fit_to_width.call_deferred()
 			_pulse(label)
 
 

@@ -178,6 +178,7 @@ func _ready() -> void:
 	_build_figure()
 	_bubble = _create_bubble()
 	add_child(_bubble)
+	UiScale.changed.connect(func() -> void: _bubble.pixel_size = BUBBLE_PIXEL_SIZE * UiScale.world_label_factor())
 	_map.map_changed.connect(_on_map_changed)
 	_wait_timer = float(_logic.behaviour.get("first_think_delay_seconds", DEFAULT_THINK_SECONDS)) \
 		+ float(_logic.behaviour.get("first_think_stagger_seconds", 0.0)) * _slot
@@ -656,7 +657,8 @@ func _home_spot(home: Dictionary) -> Vector3:
 	var offset_cells: float = (float(_slot) - HOME_SPOT_CENTRE_SLOT) * HOME_SPOT_SPACING
 	var depth: float = HOME_SPOT_DEPTHS[_slot % HOME_SPOT_DEPTHS.size()]
 	var spot: Vector2 = side * offset_cells + front * depth
-	return _map.get_building_door_world(home) + Vector3(spot.x, 0.0, spot.y) * PlaceholderArt.CELL_SIZE
+	var at: Vector3 = _map.get_building_door_world(home) + Vector3(spot.x, 0.0, spot.y) * PlaceholderArt.CELL_SIZE
+	return _map.get_walkways().keep_off_bays(at)
 
 
 ## The direction someone at home faces (out of the door).
@@ -719,7 +721,7 @@ func _create_bubble() -> Label3D:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.fixed_size = true
-	label.pixel_size = BUBBLE_PIXEL_SIZE
+	label.pixel_size = BUBBLE_PIXEL_SIZE * UiScale.world_label_factor()
 	label.font_size = BUBBLE_FONT_SIZE
 	label.outline_size = BUBBLE_OUTLINE_SIZE
 	label.outline_modulate = BUBBLE_OUTLINE_COLOUR

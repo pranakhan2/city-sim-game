@@ -15,6 +15,8 @@
 ##   nobody walks far to get across, and every stretch with entrances can
 ##   be crossed (a closed loop without junctions always gets one);
 ## - dead ends need none: the pavement runs round the end of the road.
+## Where a kerbside parking bay is let into the pavement ([ParkingBays],
+## [method get_parking_bays]) the walk swings out behind the parked car.
 ## Roads that run into the district edge are open there (traffic leaves
 ## town), so they have no pavement across the end.
 ##
@@ -72,10 +74,13 @@ const CROSSING_PASS_SHARE: float = 0.25
 ## Most distance from a point to a pavement node it can step to directly.
 const ATTACH_RADIUS: float = 2.6
 
+## Step (world units) for checking that a way does not cut through a bay.
+const BAY_CHECK_STEP: float = 0.1
+
 ## Fallbacks when data/ambient.json "walkways" lacks a value.
 const DEFAULTS: Dictionary = {
 	"crossing_reach_cells": 2, "crossing_cost": 1.6, "pass_offset": 0.07,
-	"approach_distance": 0.45, "kerb_wait_max_seconds": 6.0,
+	"approach_distance": 0.45, "kerb_wait_max_seconds": 6.0, "max_parking_bays": 14,
 }
 
 ## Counters for tools and benchmarks (shared by every Walkways, never reset
@@ -95,6 +100,10 @@ var settings: Dictionary = {}
 var _masks: Dictionary = {}
 ## Cells with a mid-block crossing.
 var _mid_cells: Dictionary = {}
+## Kerbside parking bays, and the pavement they take: road cell ->
+## {side of the road: direction towards the bay's middle}.
+var _bays: Array[ParkingBays.Bay] = []
+var _bay_sides: Dictionary = {}
 ## Crossing id -> {"cell", "kind", "zone": Rect2 (cell-local x, z), "nodes": [a, b]}.
 var _crossings: Array[Dictionary] = []
 ## Road cell -> crossing ids in it.
@@ -137,6 +146,10 @@ func _init(grid: CityGrid, walk_settings: Dictionary = {}) -> void:
 	for cell: Vector2i in grid.get_road_cells():
 		_masks[cell] = effective_mask(grid, cell)
 	_mid_cells = find_mid_block_crossings(grid, int(_value("crossing_reach_cells")))
+	_bays = ParkingBays.find(grid, _masks, _mid_cells, int(_value("max_parking_bays")))
+	for bay: ParkingBays.Bay in _bays:
+		_mark_bay_side(bay.first, bay.side(), bay.heading)
+		_mark_bay_side(bay.second, bay.side(), RoadLanes.reverse(bay.heading))
 	_build_graph()
 
 
@@ -201,6 +214,34 @@ func has_mid_crossing(cell: Vector2i) -> bool:
 ## Every mid-block crossing cell (cell -> true). Read-only.
 func get_mid_block_cells() -> Dictionary:
 	return _mid_cells
+
+
+## Every kerbside parking bay. Read-only.
+func get_parking_bays() -> Array[ParkingBays.Bay]:
+	return _bays
+
+
+## Where roads run out of the district: {"cell": Vector2i, "direction": int}.
+func get_ways_out() -> Array[Dictionary]:
+	var ways: Array[Dictionary] = []
+	for cell: Vector2i in _masks:
+		for direction: int in DIRECTION_COUNT:
+			if int(_masks[cell]) & (1 << direction) and not _masks.has(cell + CityGrid.NEIGHBOUR_OFFSETS[direction]):
+				ways.append({"cell": cell, "direction": direction})
+	return ways
+
+
+## [param point] (world, on the pavement) moved back behind the parking bay
+## if there is one there, so nobody stands where a car pulls in.
+func keep_off_bays(point: Vector3) -> Vector3:
+	var cell: Vector2i = point_to_cell(Vector2(point.x, point.z))
+	var local: Vector2 = Vector2(point.x, point.z) - cell_centre(cell)
+	for side: int in _bay_sides.get(cell, {}):
+		var outward: Vector2 = Vector2(CityGrid.NEIGHBOUR_OFFSETS[side])
+		var missing: float = ParkingBays.WALK_LINE - local.dot(outward)
+		if missing > 0.0 and local.dot(outward) > PlaceholderArt.ROAD_CARRIAGEWAY_HALF_WIDTH:
+			return point + Vector3(outward.x, 0.0, outward.y) * missing
+	return point
 
 
 ## Road mask used for drawing and walking (see [method effective_mask]).
@@ -301,7 +342,7 @@ func route_to_cell(from: Vector3, cell: Vector2i, lateral: float = 0.0) -> WalkR
 ## World position (y = 0) of a random corner node of road [param cell],
 ## for people who start out already on the pavement.
 func get_corner_point(cell: Vector2i, corner: int) -> Vector3:
-	var point: Vector2 = cell_centre(cell) + CORNER_SIGNS[corner % DIRECTION_COUNT] * PlaceholderArt.SIDEWALK_WALK_LINE
+	var point: Vector2 = cell_centre(cell) + _corner_position(cell, corner % DIRECTION_COUNT)
 	return Vector3(point.x, 0.0, point.y)
 
 
@@ -472,9 +513,29 @@ func _build_graph() -> void:
 	cells.sort()
 	for cell: Vector2i in cells:
 		for corner: int in DIRECTION_COUNT:
-			_add_node(_corner_key(cell, corner), cell, CORNER_SIGNS[corner] * PlaceholderArt.SIDEWALK_WALK_LINE)
+			_add_node(_corner_key(cell, corner), cell, _corner_position(cell, corner))
 	for cell: Vector2i in cells:
 		_link_cell(cell)
+
+
+func _mark_bay_side(cell: Vector2i, side: int, towards_middle: int) -> void:
+	if not _bay_sides.has(cell):
+		_bay_sides[cell] = {}
+	_bay_sides[cell][side] = towards_middle
+
+
+## Where people stand at a corner of [param cell] (cell-local): on the walk
+## line, or further out where a parking bay takes the pavement.
+func _corner_position(cell: Vector2i, corner: int) -> Vector2:
+	var signs: Vector2 = CORNER_SIGNS[corner]
+	var position: Vector2 = signs * PlaceholderArt.SIDEWALK_WALK_LINE
+	var sides: Dictionary = _bay_sides.get(cell, {})
+	for side: int in sides:
+		var outward: Vector2 = Vector2(CityGrid.NEIGHBOUR_OFFSETS[side])
+		var towards_middle: Vector2 = Vector2(CityGrid.NEIGHBOUR_OFFSETS[int(sides[side])])
+		if signs.dot(outward) > 0.0 and signs.dot(towards_middle) > 0.0:
+			position += outward * (ParkingBays.WALK_LINE - PlaceholderArt.SIDEWALK_WALK_LINE)
+	return position
 
 
 ## Edges inside [param cell] (pavement strips, crossings) and to its east
@@ -493,7 +554,12 @@ func _link_cell(cell: Vector2i) -> void:
 		var b: int = _node_ids[_corner_key(cell, (side + 1) % DIRECTION_COUNT)]
 		var outward: Vector2 = Vector2(CityGrid.NEIGHBOUR_OFFSETS[side])
 		if not mask & (1 << side):
-			if mid_side_nodes.has(side):
+			if (_bay_sides.get(cell, {}) as Dictionary).has(side):
+				# Round behind the bay, without spreading out: there is just room.
+				var behind: int = _add_node(_mid_key(cell, side), cell, outward * ParkingBays.WALK_LINE)
+				_add_edge(a, behind, -1, Vector2.ZERO)
+				_add_edge(behind, b, -1, Vector2.ZERO)
+			elif mid_side_nodes.has(side):
 				_add_edge(a, mid_side_nodes[side], -1, outward)
 				_add_edge(mid_side_nodes[side], b, -1, outward)
 			else:
@@ -514,6 +580,8 @@ func _link_cell(cell: Vector2i) -> void:
 			var other: int = _node_ids[_corner_key(neighbour, CORNER_SIGNS.find(across))]
 			# Along the pavement past the cell edge: outward is the corner's side.
 			var outward: Vector2 = Vector2(0.0, signs.y) if side == 1 else Vector2(signs.x, 0.0)
+			if (_bay_sides.get(cell, {}) as Dictionary).get(CityGrid.NEIGHBOUR_OFFSETS.find(Vector2i(outward)), -1) == side:
+				outward = Vector2.ZERO  # Behind a parking bay (see above).
 			_add_edge(_node_ids[_corner_key(cell, corner)], other, -1, outward)
 
 
@@ -600,9 +668,31 @@ func _attach_nodes(point: Vector2) -> Array[int]:
 			for key: Vector3i in _cell_node_keys(cell):
 				var id: int = _node_ids[key]
 				var at: Vector2 = _graph.get_point_position(id)
-				if at.distance_to(point) <= ATTACH_RADIUS and not _crosses_carriageway(point, at):
+				if at.distance_to(point) <= ATTACH_RADIUS and not _crosses_carriageway(point, at) and not _crosses_bay(point, at):
 					nodes.append(id)
 	return nodes
+
+
+## True if the straight line from [param from] to [param to] cuts through a
+## parking bay (standing in one already doesn't count).
+func _crosses_bay(from: Vector2, to: Vector2) -> bool:
+	if _is_in_bay(from):
+		return false
+	var steps: int = ceili(from.distance_to(to) / BAY_CHECK_STEP)
+	for step: int in range(1, steps):
+		if _is_in_bay(from.lerp(to, float(step) / steps)):
+			return true
+	return false
+
+
+func _is_in_bay(point: Vector2) -> bool:
+	for bay: ParkingBays.Bay in _bays:
+		var offset: Vector2 = point - (cell_centre(bay.first) + cell_centre(bay.second)) / 2.0
+		var out: float = offset.dot(RoadLanes.right_of(bay.heading))
+		if out > PlaceholderArt.ROAD_CARRIAGEWAY_HALF_WIDTH and out < ParkingBays.WALK_LINE - BAY_CHECK_STEP \
+				and absf(offset.dot(RoadLanes.direction_vector(bay.heading))) < PlaceholderArt.CELL_SIZE / 2.0:
+			return true
+	return false
 
 
 func _cell_node_keys(cell: Vector2i) -> Array[Vector3i]:

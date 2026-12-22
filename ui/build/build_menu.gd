@@ -32,9 +32,6 @@ signal deselect_pressed
 ## Above the HUD (10), below toasts.
 const MENU_LAYER: int = 11
 
-## Gap between panels and the screen edges.
-const SCREEN_MARGIN: int = 10
-
 ## Size of one catalogue card (at least 48 px touch target either way).
 const CARD_SIZE: Vector2 = Vector2(176, 132)
 
@@ -70,6 +67,7 @@ const LEVEL_TEXT: String = "Level %d"
 var _city_map: CityMap
 var _current_category: String = ""
 
+var _sheet: BottomSheet
 var _catalogue: PanelContainer
 var _tab_header: HFlowContainer
 var _tab_group: ButtonGroup = ButtonGroup.new()
@@ -95,21 +93,14 @@ var _bulldoze_back_button: Button
 
 func _ready() -> void:
 	layer = MENU_LAYER
-	var root: MarginContainer = MarginContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	root.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
-	add_child(root)
-	var stack: VBoxContainer = VBoxContainer.new()
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(stack)
+	_sheet = BottomSheet.new()
+	add_child(_sheet)
 	_catalogue = _build_catalogue()
 	_placement_bar = _build_placement_bar()
 	_bulldoze_bar = _build_bulldoze_bar()
-	for panel: Control in [_catalogue, _placement_bar, _bulldoze_bar]:
-		stack.add_child(panel)
+	_sheet.add_panel(_catalogue, _get_catalogue_width)
+	for bar: Control in [_placement_bar, _bulldoze_bar]:
+		_sheet.add_panel(bar, func() -> float: return BottomSheet.BAR_MAX_WIDTH)
 	hide_all()
 	EventBus.resources_changed.connect(_on_progress_changed.unbind(1))
 	EventBus.city_level_changed.connect(_on_progress_changed.unbind(1))
@@ -119,6 +110,7 @@ func _ready() -> void:
 func setup(city_map: CityMap) -> void:
 	_city_map = city_map
 	_build_tabs()
+	_sheet.refit()
 
 
 ## True while any build panel is visible.
@@ -199,6 +191,20 @@ func _build_catalogue() -> PanelContainer:
 	_cards_row = HBoxContainer.new()
 	_cards_scroll.add_child(_cards_row)
 	return panel
+
+
+## Room for the tabs in one row and the fullest category's cards. The same
+## for every tab, so the buttons never move when switching.
+func _get_catalogue_width() -> float:
+	if _city_map == null:
+		return 0.0
+	var most_cards: int = 1
+	for category: Dictionary in _city_map.get_categories():
+		most_cards = maxi(most_cards, _city_map.get_catalogue(String(category.get("id", ""))).size())
+	var tabs_width: float = ThemeBuilder.PANEL_PADDING * 2.0
+	for child: Control in _tab_header.get_children():
+		tabs_width += child.get_combined_minimum_size().x + _tab_header.get_theme_constant("h_separation")
+	return maxf(tabs_width, BottomSheet.width_for_cards(most_cards, CARD_SIZE.x))
 
 
 func _build_tabs() -> void:

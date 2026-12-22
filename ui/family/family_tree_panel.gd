@@ -17,6 +17,8 @@ const PANEL_LAYER: int = 13
 
 const DIM_COLOUR: Color = Color(0, 0, 0, 0.35)
 const COLUMN_WIDTH: float = 620.0
+## Most of the screen height the tree may take before it scrolls.
+const MAX_HEIGHT_SHARE: float = 0.6
 const SCREEN_MARGIN: float = 24.0
 const DOT_SIZE: Vector2 = Vector2(22, 22)
 ## Memorial entries are drawn softer.
@@ -56,6 +58,7 @@ func _ready() -> void:
 	close_button.text = CLOSE_TEXT
 	close_button.pressed.connect(close)
 	column.add_child(close_button)
+	get_viewport().size_changed.connect(_fit_to_screen)
 	hide()
 
 
@@ -73,13 +76,11 @@ func show_tree(title: String, generations: Array[Dictionary]) -> void:
 		_rows.add_child(heading)
 		for person: Dictionary in generation.get("people", []):
 			_rows.add_child(_person_row(person))
-	var screen: Vector2 = _scroll.get_viewport().get_visible_rect().size
-	var width: float = minf(COLUMN_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
-	_title.custom_minimum_size.x = width
-	_scroll.custom_minimum_size = Vector2(width, minf(_rows.get_combined_minimum_size().y, screen.y * 0.6))
+	_fit_to_screen()
 	AudioManager.play("panel_open")
 	show()
-	_settle.call_deferred(screen.y)
+	# Wrapped labels settle a frame later; size the scroll area again then.
+	_fit_to_screen.call_deferred()
 
 
 ## Hides the panel and emits [signal closed].
@@ -89,8 +90,11 @@ func close() -> void:
 		closed.emit()
 
 
-func _settle(screen_height: float) -> void:
-	_scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, screen_height * 0.6)
+func _fit_to_screen() -> void:
+	var screen: Vector2 = _scroll.get_viewport_rect().size
+	var width: float = minf(COLUMN_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
+	_title.custom_minimum_size.x = width
+	_scroll.custom_minimum_size = Vector2(width, minf(_rows.get_combined_minimum_size().y, screen.y * MAX_HEIGHT_SHARE))
 
 
 func _person_row(person: Dictionary) -> HBoxContainer:

@@ -20,6 +20,15 @@ static func target(settings: Dictionary, road_cells: int, connected_buildings: i
 	return clampf(wanted, 0.0, float(settings.get("max", 0)))
 
 
+## How many cars should stand parked with [param bays] parking bays in
+## town: [code]parked_share[/code] of them (at least one car if there is a
+## bay at all; the rest stay free to park in), capped at "max_parked".
+static func parked_target(settings: Dictionary, bays: int) -> int:
+	if bays <= 0:
+		return 0
+	return clampi(roundi(bays * float(settings.get("parked_share", 0.5))), 1, int(settings.get("max_parked", 10)))
+
+
 ## Whether to add one more now, checked every [param interval] seconds:
 ## always while below the whole part of [param target_count]; for the
 ## fractional part, by chance - on average one visitor per

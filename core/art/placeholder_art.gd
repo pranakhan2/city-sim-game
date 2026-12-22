@@ -147,6 +147,36 @@ const CROSSING_STRIPES: int = 5
 const CROSSING_STRIPE_WIDTH: float = 0.13
 const CROSSING_COLOUR: Color = Color(0.95, 0.95, 0.92)
 
+## Parking bays ([ParkingBays], drawn by [RoadExtras]): a paved lay-by over
+## the pavement, level with it, with slanted ends to pull in and out over,
+## and pavement behind it for people to pass. Distances from the bay's
+## middle along the road / from the road's centre line outwards.
+const BAY_HEIGHT: float = ROAD_HEIGHT + SIDEWALK_RAISE + MARKING_THICKNESS
+const BAY_OUTER: float = 1.02
+const BAY_LENGTH: Vector2 = Vector2(-0.6, 1.1)
+const BAY_MOUTH: Vector2 = Vector2(-1.45, 1.6)
+const BAY_COLOUR: Color = Color(0.47, 0.48, 0.52)
+const BAY_WALK_OUTER: float = 1.29
+const BAY_WALK_LENGTH: Vector2 = Vector2(-1.75, 1.75)
+
+## Roads that leave town run on past the district edge into a tunnel through
+## a green hill, so cars drive away and are really out of sight: distance
+## from the edge to the tunnel mouth, how far inside a car's rear axle ends,
+## and the look of it.
+const TUNNEL_DISTANCE: float = 7.0
+const TUNNEL_HIDDEN_LENGTH: float = 1.4
+const TUNNEL_LENGTH: float = 3.2
+const TUNNEL_OPENING: Vector2 = Vector2(1.36, 0.92)
+const TUNNEL_WALL: Vector3 = Vector3(2.5, 1.35, 0.4)
+const TUNNEL_WALL_COLOUR: Color = Color(0.74, 0.69, 0.62)
+const TUNNEL_TRIM_COLOUR: Color = Color(0.86, 0.82, 0.74)
+const TUNNEL_DARK_COLOUR: Color = Color(0.1, 0.11, 0.14)
+const TUNNEL_HILL_RADII: Vector3 = Vector3(2.5, 2.1, 2.6)
+## How far behind the wall the hill is centred (share of its depth): its
+## front must not bulge out of the wall and over the tunnel mouth.
+const TUNNEL_HILL_SETBACK: float = 0.86
+const TUNNEL_HILL_COLOUR: Color = Color(0.46, 0.68, 0.38)
+
 ## World direction of each road neighbour bit, in CityGrid.ROAD_* bit order
 ## (north = -z, east = +x, south = +z, west = -x).
 const ROAD_SIDE_DIRECTIONS: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
@@ -218,12 +248,18 @@ const VEHICLE_BUS: String = "bus"
 ## Vehicle detail colours.
 const GLASS_COLOUR: Color = Color(0.62, 0.8, 0.92)
 const WHEEL_COLOUR: Color = Color(0.16, 0.16, 0.18)
+const WINDSCREEN_COLOUR: Color = Color(0.2, 0.29, 0.38)
 const HEADLIGHT_COLOUR: Color = Color(1.0, 0.95, 0.7)
 const TAIL_LIGHT_COLOUR: Color = Color(0.85, 0.15, 0.15)
+const BUMPER_COLOUR: Color = Color(0.3, 0.31, 0.34)
 const VEHICLE_ROOF_LIGHTEN: float = 0.25
+## How far car and van windscreens lean back (radians).
+const WINDSCREEN_SLOPE: float = 0.75
 ## Wheel size and the segment counts used for small low-poly parts.
 const WHEEL_RADIUS: float = 0.09
 const WHEEL_WIDTH: float = 0.08
+## Wheels are this share of a vehicle's length either side of its middle.
+const VEHICLE_AXLE_SHARE: float = 0.32
 const LOW_POLY_SEGMENTS: int = MeshParts.LOW_POLY_SEGMENTS
 const LOW_POLY_RINGS: int = MeshParts.LOW_POLY_RINGS
 
@@ -815,32 +851,114 @@ static func get_vehicle_width(style: String) -> float:
 	return 0.5
 
 
+## A vehicle facing +z. Front and back must be unmistakable from above at
+## the city's zoom: a bonnet, a big dark sloping windscreen and pale
+## headlights in front; a small rear window and red lights behind.
 static func _vehicle_parts(style: String, body: Color) -> MeshParts:
 	var parts: MeshParts = MeshParts.new()
 	var length: float = get_vehicle_length(style)
 	var width: float = get_vehicle_width(style)
+	var half: float = length / 2.0
+	var roof: Color = body.lightened(VEHICLE_ROOF_LIGHTEN)
 	match style:
 		VEHICLE_VAN:
-			parts.add_box(Vector3(width, 0.42, length), Vector3(0.0, 0.32, 0.0), body)
-			parts.add_box(Vector3(width - 0.06, 0.16, 0.04), Vector3(0.0, 0.43, length / 2.0), GLASS_COLOUR)
-			parts.add_box(Vector3(width + 0.01, 0.13, length * 0.35), Vector3(0.0, 0.43, length * 0.22), GLASS_COLOUR)
-			parts.add_box(Vector3(width + 0.01, 0.06, length * 0.9), Vector3(0.0, 0.24, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN))
+			parts.add_box(Vector3(width, 0.4, length * 0.7), Vector3(0.0, 0.34, -length * 0.15), body)
+			parts.add_box(Vector3(width - 0.04, 0.04, length * 0.66), Vector3(0.0, 0.56, -length * 0.15), roof)
+			parts.add_box(Vector3(width, 0.2, length * 0.3), Vector3(0.0, 0.24, length * 0.35), body)
+			_add_windscreen(parts, width - 0.06, 0.24, Vector3(0.0, 0.41, length * 0.235), WINDSCREEN_SLOPE)
+			parts.add_box(Vector3(width + 0.01, 0.13, length * 0.18), Vector3(0.0, 0.44, length * 0.06), WINDSCREEN_COLOUR)
+			parts.add_box(Vector3(width * 0.5, 0.12, 0.02), Vector3(0.0, 0.44, -half), WINDSCREEN_COLOUR)
 		VEHICLE_BUS:
 			parts.add_box(Vector3(width, 0.5, length), Vector3(0.0, 0.37, 0.0), body)
-			parts.add_box(Vector3(width + 0.01, 0.14, length * 0.84), Vector3(0.0, 0.47, -0.03), GLASS_COLOUR)
-			parts.add_box(Vector3(width - 0.06, 0.2, 0.04), Vector3(0.0, 0.45, length / 2.0), GLASS_COLOUR)
-			parts.add_box(Vector3(width - 0.04, 0.04, length - 0.06), Vector3(0.0, 0.64, 0.0), body.lightened(VEHICLE_ROOF_LIGHTEN * 2.0))
+			parts.add_box(Vector3(width + 0.01, 0.14, length * 0.76), Vector3(0.0, 0.47, -length * 0.07), GLASS_COLOUR)
+			parts.add_box(Vector3(width - 0.04, 0.04, length - 0.2), Vector3(0.0, 0.64, -0.08), roof.lightened(VEHICLE_ROOF_LIGHTEN))
+			# The windscreen wraps over the front edge so it reads from above.
+			parts.add_box(Vector3(width - 0.05, 0.27, 0.1), Vector3(0.0, 0.505, half - 0.03), WINDSCREEN_COLOUR)
 		_:
-			parts.add_box(Vector3(width, 0.2, length), Vector3(0.0, 0.18, 0.0), body)
-			parts.add_box(Vector3(width - 0.06, 0.17, length * 0.5), Vector3(0.0, 0.36, -0.05), GLASS_COLOUR)
-			parts.add_box(Vector3(width - 0.04, 0.04, length * 0.52), Vector3(0.0, 0.46, -0.05), body.lightened(VEHICLE_ROOF_LIGHTEN))
+			parts.add_box(Vector3(width, 0.19, length), Vector3(0.0, 0.185, 0.0), body)
+			parts.add_box(Vector3(width - 0.08, 0.17, length * 0.4), Vector3(0.0, 0.36, -length * 0.13), body)
+			parts.add_box(Vector3(width - 0.1, 0.03, length * 0.36), Vector3(0.0, 0.455, -length * 0.13), roof)
+			_add_windscreen(parts, width - 0.1, 0.24, Vector3(0.0, 0.345, length * 0.1), WINDSCREEN_SLOPE)
+			parts.add_box(Vector3(width - 0.07, 0.1, length * 0.3), Vector3(0.0, 0.37, -length * 0.13), WINDSCREEN_COLOUR)
+			parts.add_box(Vector3(width - 0.14, 0.11, 0.03), Vector3(0.0, 0.37, -length * 0.33), WINDSCREEN_COLOUR)
+	for end: float in [-1.0, 1.0]:
+		parts.add_box(Vector3(width - 0.02, 0.07, 0.04), Vector3(0.0, 0.12, end * half), BUMPER_COLOUR)
 	var turned: Basis = Basis(Vector3.BACK, PI / 2.0)
 	for side: float in [-1.0, 1.0]:
-		parts.add_box(Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, length / 2.0 + 0.01), HEADLIGHT_COLOUR)
-		parts.add_box(Vector3(0.09, 0.06, 0.02), Vector3(side * width * 0.3, 0.22, -length / 2.0 - 0.01), TAIL_LIGHT_COLOUR)
+		# Lights wrap a little over the edge, so they show from above too.
+		parts.add_box(Vector3(0.12, 0.08, 0.05), Vector3(side * (width / 2.0 - 0.08), 0.245, half), HEADLIGHT_COLOUR)
+		parts.add_box(Vector3(0.1, 0.07, 0.03), Vector3(side * (width / 2.0 - 0.07), 0.25, -half), TAIL_LIGHT_COLOUR)
 		for end: float in [-1.0, 1.0]:
 			parts.add_cylinder(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH,
-				Vector3(side * (width / 2.0 - WHEEL_WIDTH / 3.0), WHEEL_RADIUS, end * length * 0.32), WHEEL_COLOUR, LOW_POLY_SEGMENTS, turned)
+				Vector3(side * (width / 2.0 - WHEEL_WIDTH / 3.0), WHEEL_RADIUS, end * length * VEHICLE_AXLE_SHARE), WHEEL_COLOUR, LOW_POLY_SEGMENTS, turned)
+	return parts
+
+
+## A dark pane leaning back by [param slope] radians, facing forwards and up.
+static func _add_windscreen(parts: MeshParts, width: float, height: float, centre: Vector3, slope: float) -> void:
+	parts.add_box(Vector3(width, height, 0.05), centre, WINDSCREEN_COLOUR, Basis(Vector3.RIGHT, -slope))
+
+
+## A kerbside parking bay (see BAY_*): origin on the road's centre line in
+## the middle of the bay, traffic beside it heading +z, the bay on its
+## right-hand side (-x).
+static func get_parking_bay_mesh() -> Mesh:
+	var key: String = "parking_bay"
+	if not _merged_mesh_cache.has(key):
+		var parts: MeshParts = MeshParts.new()
+		var inner: float = ROAD_CARRIAGEWAY_HALF_WIDTH
+		var pavement_height: float = ROAD_HEIGHT + SIDEWALK_RAISE
+		# Pavement carried on behind the bay, over the edge of the next cell.
+		var behind: float = BAY_WALK_OUTER - CELL_SIZE / 2.0
+		parts.add_box(Vector3(behind, pavement_height, BAY_WALK_LENGTH.y - BAY_WALK_LENGTH.x),
+			Vector3(-CELL_SIZE / 2.0 - behind / 2.0, pavement_height / 2.0, (BAY_WALK_LENGTH.x + BAY_WALK_LENGTH.y) / 2.0), SIDEWALK_COLOUR)
+		# Kerb line round it first, the paving a little smaller on top.
+		parts.add_flat_shape(_bay_outline(inner - 0.005, KERB_WIDTH), BAY_HEIGHT - 0.002, KERB_COLOUR)
+		parts.add_flat_shape(_bay_outline(inner - 0.005, 0.0), BAY_HEIGHT + 0.001, BAY_COLOUR)
+		for end: float in [BAY_LENGTH.x + 0.12, BAY_LENGTH.y]:
+			parts.add_flat_quad(Vector2(-BAY_OUTER, end - MARKING_WIDTH / 2.0), Vector2(-inner - 0.03, end), BAY_HEIGHT + 0.003, CROSSING_COLOUR)
+		_merged_mesh_cache[key] = parts.commit()
+	return _merged_mesh_cache[key]
+
+
+## The road from the district edge into a tunnel (see TUNNEL_*): origin on
+## the edge in the middle of the road, heading out of town along +z.
+static func get_tunnel_road_mesh() -> Mesh:
+	var key: String = "tunnel_road"
+	if not _merged_mesh_cache.has(key):
+		_merged_mesh_cache[key] = _tunnel_road_parts().commit()
+	return _merged_mesh_cache[key]
+
+
+## Corners of a bay's paving, [param grow] wider on its outer edges.
+static func _bay_outline(inner: float, grow: float) -> PackedVector2Array:
+	return [Vector2(-inner, BAY_MOUTH.x - grow), Vector2(-BAY_OUTER - grow, BAY_LENGTH.x - grow),
+		Vector2(-BAY_OUTER - grow, BAY_LENGTH.y + grow), Vector2(-inner, BAY_MOUTH.y + grow)]
+
+
+static func _tunnel_road_parts() -> MeshParts:
+	var parts: MeshParts = MeshParts.new()
+	var reach: float = TUNNEL_DISTANCE + 0.1
+	var inner: float = ROAD_CARRIAGEWAY_HALF_WIDTH
+	parts.add_box(Vector3(CELL_SIZE, ROAD_HEIGHT * 2.0, reach), Vector3(0.0, 0.0, reach / 2.0), ROAD_COLOUR)
+	for side: float in [-1.0, 1.0]:
+		var pavement: float = CELL_SIZE / 2.0 - inner
+		parts.add_box(Vector3(pavement, SIDEWALK_RAISE, reach), Vector3(side * (inner + pavement / 2.0), ROAD_HEIGHT + SIDEWALK_RAISE / 2.0, reach / 2.0), SIDEWALK_COLOUR)
+		parts.add_box(Vector3(KERB_WIDTH, MARKING_THICKNESS, reach), Vector3(side * (inner + KERB_WIDTH / 2.0), ROAD_HEIGHT + SIDEWALK_RAISE, reach / 2.0), KERB_COLOUR)
+	var dash: float = MARKING_DASH_START + MARKING_DASH_LENGTH / 2.0
+	while dash < TUNNEL_DISTANCE:
+		parts.add_box(Vector3(MARKING_WIDTH, MARKING_THICKNESS, MARKING_DASH_LENGTH), Vector3(0.0, ROAD_HEIGHT + MARKING_THICKNESS / 2.0, dash), MARKING_COLOUR)
+		dash += CELL_SIZE / 2.0
+	# A stone front with a dark opening; the hill behind hides the car.
+	var wall_z: float = TUNNEL_DISTANCE + TUNNEL_WALL.z / 2.0
+	parts.add_box(TUNNEL_WALL, Vector3(0.0, TUNNEL_WALL.y / 2.0, wall_z), TUNNEL_WALL_COLOUR)
+	parts.add_box(Vector3(TUNNEL_WALL.x + 0.16, 0.12, TUNNEL_WALL.z + 0.12), Vector3(0.0, TUNNEL_WALL.y + 0.04, wall_z), TUNNEL_TRIM_COLOUR)
+	parts.add_box(Vector3(TUNNEL_OPENING.x + 0.2, TUNNEL_OPENING.y + 0.1, 0.06), Vector3(0.0, (TUNNEL_OPENING.y + 0.1) / 2.0, TUNNEL_DISTANCE - 0.01), TUNNEL_TRIM_COLOUR)
+	parts.add_box(Vector3(TUNNEL_OPENING.x, TUNNEL_OPENING.y, TUNNEL_LENGTH), Vector3(0.0, TUNNEL_OPENING.y / 2.0, TUNNEL_DISTANCE - 0.05 + TUNNEL_LENGTH / 2.0), TUNNEL_DARK_COLOUR)
+	var hill_centre: Vector3 = Vector3(0.0, 0.0, TUNNEL_DISTANCE + TUNNEL_WALL.z + TUNNEL_HILL_RADII.z * TUNNEL_HILL_SETBACK)
+	parts.add_sphere(1.0, hill_centre, TUNNEL_HILL_COLOUR, 16, 8, TUNNEL_HILL_RADII)
+	for spot: Vector2 in [Vector2(-0.9, 0.5), Vector2(1.1, 0.0), Vector2(0.2, 1.1)]:
+		_add_tree(parts, Vector3(spot.x, TUNNEL_HILL_RADII.y * 0.78, hill_centre.z + spot.y), PARK_TREE_HEIGHT, TREE_COLOUR)
 	return parts
 
 

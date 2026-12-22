@@ -32,8 +32,11 @@ const SCREEN_MARGIN: float = 12.0
 const HUD_GAP: float = 8.0
 
 ## Widest the bubble / chip gets (it fills narrower screens).
-const MAX_BUBBLE_WIDTH: float = 540.0
-const MAX_CHIP_WIDTH: float = 560.0
+const MAX_BUBBLE_WIDTH: float = 470.0
+const MAX_CHIP_WIDTH: float = 470.0
+
+## Frames wrapped texts get to settle before the bubble is measured.
+const SETTLE_FRAMES: int = 3
 
 ## Share of the screen width above which the hint counts as covering the
 ## whole top of the view (see [method get_top_inset]).
@@ -94,6 +97,8 @@ var _body: VBoxContainer
 var _celebration_label: Label
 var _title_label: Label
 var _text_label: Label
+## Reward and buttons: on one line, or stacked when they do not fit.
+var _footer: BoxContainer
 var _reward_row: HBoxContainer
 var _reward_amounts: CostRow
 var _reward_xp: Label
@@ -109,6 +114,11 @@ var _minimised: bool = false
 ## The scene's bottom panels leave too little room, so the bubble shows
 ## only its header for now (see [method set_available_bottom]).
 var _squeezed: bool = false
+## Height of the whole bubble, and frames left before it can be measured.
+var _full_height: float = 0.0
+var _settle_frames: int = SETTLE_FRAMES
+## There is a step to show (the bubble may still be hidden for lack of room).
+var _wants_bubble: bool = false
 var _available_bottom: float = INF
 ## True while the "you're all set" bubble waits for Got it.
 var _showing_finish: bool = false
@@ -172,10 +182,13 @@ func set_available_bottom(y: float) -> void:
 
 
 ## Height the hint blocks across the top of the screen: its bottom edge
-## when it spans most of the width (portrait phones), else 0 - a bubble in
-## the corner of a wide screen leaves the middle of the view free.
+## on upright screens or when it spans most of the width, else 0 - a bubble
+## in the corner of a wide screen leaves the middle of the view free.
 func get_top_inset() -> float:
-	var screen_width: float = _bubble.get_viewport_rect().size.x
+	var screen: Vector2 = _bubble.get_viewport_rect().size
+	var screen_width: float = screen.x
+	if screen.y > screen.x:
+		return get_bottom_edge()
 	for panel: Control in [_bubble, _goal_chip]:
 		if panel.visible and panel.size.x > screen_width * WIDE_SHARE:
 			return get_bottom_edge()
@@ -189,6 +202,17 @@ func get_left_inset() -> float:
 	if not _bubble.visible or not _body.visible or get_top_inset() > 0.0:
 		return 0.0
 	return _bubble.get_global_rect().end.x
+
+
+## Right edge of whatever shows in the corner of a wide screen (0 when the
+## hint is hidden or blocks the top instead), so toasts can sit beside it.
+func get_right_edge() -> float:
+	var right: float = 0.0
+	if get_top_inset() == 0.0:
+		for panel: Control in [_bubble, _goal_chip]:
+			if panel.visible:
+				right = maxf(right, panel.get_global_rect().end.x)
+	return right
 
 
 # --- Updating ----------------------------------------------------------------
@@ -215,17 +239,20 @@ func _refresh() -> void:
 		_show_celebration(celebration)
 	var step: Dictionary = Onboarding.get_current_step()
 	if step.is_empty() and not _showing_finish:
+		_wants_bubble = false
 		_bubble.hide()
 		_highlight_target = null
 		_refresh_goal()
 		return
 	_goal_chip.hide()
+	_wants_bubble = true
 	_bubble.show()
 	if _showing_finish:
 		_show_finish_contents(String(celebration.get("finish_text", _text_label.text)))
 	else:
 		_show_step_contents(step)
 	_apply_minimised()
+	_remeasure()
 
 
 func _show_step_contents(step: Dictionary) -> void:
@@ -335,28 +362,54 @@ func _fit_panel(panel: PanelContainer, screen: Vector2, top: float, max_width: f
 	# Upright phones get the full width: a narrower bubble would leave an
 	# unusable sliver beside it and make the text run longer.
 	var full_width: float = screen.x - SCREEN_MARGIN * 2.0
-	var width: float = full_width if screen.y > screen.x else minf(max_width, full_width)
+	var upright_phone: bool = screen.y > screen.x and not UiScale.is_roomy()
+	var width: float = full_width if upright_phone else minf(max_width, full_width)
+	if panel == _bubble and not is_equal_approx(width, panel.custom_minimum_size.x):
+		_remeasure()
 	panel.position = Vector2(SCREEN_MARGIN, top)
 	panel.custom_minimum_size.x = width
 	panel.size = Vector2(width, 0.0)
 	if panel == _bubble:
+		_fit_footer(width - ThemeBuilder.PANEL_PADDING * 2.0)
 		_update_squeeze(top)
 
 
+## Not a flow container: those only know their height a frame later, which
+## would confuse [method _update_squeeze].
+func _fit_footer(width: float) -> void:
+	var needed: float = _footer.get_theme_constant("separation")
+	for part: Control in _footer.get_children():
+		needed += part.get_combined_minimum_size().x if part.visible else 0.0
+	_footer.vertical = needed > width
+
+
 ## Shows only the header while the full bubble would not fit above the
-## bottom panels. Measured with the body shown, so it springs back as soon
-## as there is room again.
+## bottom panels, and nothing at all if even that would cover them. The full
+## height is remembered from when it was last on screen, so it springs back
+## as soon as there is room again.
 func _update_squeeze(top: float) -> void:
+	_bubble.visible = _wants_bubble and (not _squeezed or top + _bubble.get_combined_minimum_size().y <= _available_bottom)
 	if _minimised:
 		return
-	var body_was_visible: bool = _body.visible
-	_body.visible = true
-	var fits: bool = top + _bubble.get_combined_minimum_size().y <= _available_bottom
-	_body.visible = body_was_visible
+	if _body.visible and _bubble.visible:
+		# Wrapped texts need a moment to settle after a change of width or text.
+		_settle_frames = maxi(_settle_frames - 1, 0)
+		if _settle_frames > 0:
+			return
+		_full_height = _bubble.get_combined_minimum_size().y
+	var fits: bool = top + _full_height <= _available_bottom
 	if fits == not _squeezed:
 		return
 	_squeezed = not fits
 	_apply_minimised()
+
+
+## Shows the whole bubble again and measures it afresh (new text or width).
+func _remeasure() -> void:
+	_settle_frames = SETTLE_FRAMES
+	if _squeezed:
+		_squeezed = false
+		_apply_minimised()
 
 
 func _update_highlight(delta: float) -> void:
@@ -419,8 +472,10 @@ func _build_bubble() -> void:
 	_text_label = _label(TEXT_FONT_SIZE)
 	_body.add_child(_text_label)
 
+	_footer = BoxContainer.new()
+	_body.add_child(_footer)
 	_reward_row = HBoxContainer.new()
-	_body.add_child(_reward_row)
+	_footer.add_child(_reward_row)
 	var caption: Label = _label(SMALL_FONT_SIZE)
 	caption.text = REWARD_CAPTION
 	caption.theme_type_variation = &"Caption"
@@ -434,7 +489,8 @@ func _build_bubble() -> void:
 
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
-	_body.add_child(buttons)
+	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer.add_child(buttons)
 	_skip_button = Button.new()
 	_skip_button.text = SKIP_TEXT
 	_skip_button.pressed.connect(_on_skip_pressed)

@@ -37,7 +37,7 @@ const URGENT_SECONDS: float = 10.0
 const CARD_ASPECT: float = 0.78
 
 ## Largest card height, so small boards on big screens do not look silly.
-const MAX_CARD_HEIGHT: float = 230.0
+const MAX_CARD_HEIGHT: float = 320.0
 
 ## Gap between cards, as a fraction of the card height (at least MIN_CARD_GAP).
 const CARD_GAP_RATIO: float = 0.1

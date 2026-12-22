@@ -30,6 +30,7 @@ const ROOF_ALLOWANCE: float = 0.6
 
 var _city_map: CityMap
 var _batch: TownBatch
+var _road_extras: RoadExtras
 var _markers_root: Node3D
 var _redraw_queued: bool = false
 
@@ -48,6 +49,9 @@ func setup(city_map: CityMap) -> void:
 	_batch = TownBatch.new()
 	_batch.name = "Buildings"
 	add_child(_batch)
+	_road_extras = RoadExtras.new()
+	_road_extras.name = "RoadExtras"
+	add_child(_road_extras)
 	_markers_root = Node3D.new()
 	_markers_root.name = "WarningMarkers"
 	add_child(_markers_root)
@@ -60,6 +64,7 @@ func setup(city_map: CityMap) -> void:
 func redraw() -> void:
 	_redraw_queued = false
 	_batch.rebuild(_city_map.get_grid(), _hidden_origin, _city_map.get_walkways().get_mid_block_cells())
+	_road_extras.rebuild(_city_map.get_walkways())
 	_update_warning_markers()
 
 

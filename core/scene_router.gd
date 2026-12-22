@@ -3,11 +3,6 @@
 ## Everything that changes the top-level scene goes through here so
 ## transitions look the same everywhere and the router can remember where to
 ## return after a mini-game. Listens to [signal EventBus.minigame_requested].
-##
-## It also keeps UI the same physical size in portrait and landscape: the
-## project's base size is 1280x720 (landscape); when the window is taller
-## than wide, the base size is swapped to 720x1280 so a phone held upright
-## does not shrink every button below the 48 px touch minimum.
 extends Node
 
 ## Emitted after a new scene has been made current (fade-in still running).
@@ -42,9 +37,6 @@ var scene_context: Dictionary = {}
 ## Scene to return to when the current mini-game ends ("" if none).
 var _return_scene: String = ""
 
-## Landscape base resolution from Project Settings (display/window/size).
-var _landscape_base_size: Vector2i
-
 var _fade_rect: ColorRect
 var _is_transitioning: bool = false
 
@@ -53,11 +45,6 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_fade_overlay()
 	EventBus.minigame_requested.connect(start_minigame)
-	_landscape_base_size = Vector2i(
-		ProjectSettings.get_setting("display/window/size/viewport_width"),
-		ProjectSettings.get_setting("display/window/size/viewport_height"))
-	get_tree().root.size_changed.connect(_adapt_to_orientation)
-	_adapt_to_orientation()
 
 
 # --- Navigation --------------------------------------------------------------
@@ -165,14 +152,6 @@ func quit_game() -> void:
 
 
 # --- Internals ---------------------------------------------------------------
-
-## Swaps the stretch base size between landscape and portrait to match the window.
-func _adapt_to_orientation() -> void:
-	var window_size: Vector2i = get_tree().root.size
-	var is_portrait: bool = window_size.y > window_size.x
-	var base: Vector2i = _landscape_base_size
-	get_tree().root.content_scale_size = Vector2i(base.y, base.x) if is_portrait else base
-
 
 func _clear_minigame_context() -> void:
 	_return_scene = ""

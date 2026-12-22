@@ -127,6 +127,21 @@ func add_flat_quad(from: Vector2, to: Vector2, y: float, colour: Color) -> void:
 	_indices.append_array([offset, offset + 1, offset + 2, offset, offset + 2, offset + 3])
 
 
+## A flat convex shape facing up (+y) at height [param y]: [param corners]
+## on the xz plane, in order (either way round).
+func add_flat_shape(corners: PackedVector2Array, y: float, colour: Color) -> void:
+	var ordered: PackedVector2Array = corners.duplicate()
+	if Geometry2D.is_polygon_clockwise(ordered):
+		ordered.reverse()
+	var offset: int = _vertices.size()
+	for corner: Vector2 in ordered:
+		_vertices.append(Vector3(corner.x, y, corner.y))
+		_normals.append(Vector3.UP)
+		_colours.append(colour)
+	for index: int in range(1, ordered.size() - 1):
+		_indices.append_array([offset, offset + index, offset + index + 1])
+
+
 ## The baked mesh (one surface, vertex colours, the shared vertex-colour
 ## material). Returns an empty mesh if nothing was added.
 func commit() -> ArrayMesh:

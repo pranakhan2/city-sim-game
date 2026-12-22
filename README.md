@@ -34,7 +34,7 @@ Furniture decides how well the house restores the family's needs - the
 **Home comfort** summary shows each need's rating and previews what an
 item would change. Family members who are at home stand by their
 favourite furniture; tap them for their card. Settings (main menu) has
-camera rotate speed, invert rotation and a reset-save option.
+interface size, camera rotate speed, invert rotation and a reset-save option.
 Residents (generational life sim): a new game starts with one random
 adult resident (name, looks, trait, gender and pronouns, who they are
 attracted to). Named neighbours stroll between cafés, parks and other
@@ -79,6 +79,10 @@ little island town - with **Continue** (and a summary of your save) or
 **New Game**, plus Settings, About (how to play, controls, credits,
 version) and Quit on desktop. The working title and version live only in
 `project.godot` (`application/config/name` / `config/version`).
+
+The interface sizes itself to the physical screen (phone, tablet, desktop);
+Settings > **Interface size** makes everything smaller or larger. See "UI
+scale" in `docs/ARCHITECTURE.md`.
 
 Controls in the city: drag to pan, pinch / mouse wheel / `+` `-` to zoom,
 two-finger twist / right-drag / `Q` `E` to rotate, `WASD` or arrows to pan.
@@ -164,7 +168,7 @@ screenshots show the finished menu.)
 
 ## Folder map
 ```
-core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManager, SceneRouter, DebugMode
+core/              Autoloads: EventBus, GameData, GameState, Economy, SaveManager, UiScale, SceneRouter, DebugMode
   debug/           Debug mode: on/off, control registry, cheats, test-save presets
   art/             PlaceholderArt - procedural placeholder meshes (swap for real art later)
   camera/          CameraRig - pan/zoom/rotate with mouse, keys and touch

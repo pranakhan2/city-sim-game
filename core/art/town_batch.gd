@@ -50,10 +50,11 @@ func rebuild(grid: CityGrid, hidden_origin: Vector2i = CityGrid.NO_CELL, mid_cro
 		var look: String
 		var transform: Transform3D
 		if grid.is_road_building(building_id):
-			var mask: int = grid.get_road_neighbour_mask(cell)
-			look = "road|%d" % mask
+			var mask: int = Walkways.effective_mask(grid, cell)
+			var zebra: bool = (mid_crossings as Dictionary).has(cell)
+			look = "road|%d|%s" % [mask, zebra]
 			if not meshes.has(look):
-				meshes[look] = PlaceholderArt.get_road_mesh(mask)
+				meshes[look] = PlaceholderArt.get_road_mesh(mask, zebra)
 				shadows[look] = false
 			transform = Transform3D(Basis(), _cell_point_to_world(grid, Vector2(cell) + Vector2(0.5, 0.5)))
 		else:

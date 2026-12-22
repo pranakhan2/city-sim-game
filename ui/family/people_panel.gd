@@ -21,11 +21,11 @@ signal closed
 ## Same layer as the other cards.
 const PANEL_LAYER: int = 11
 
-const SCREEN_MARGIN: int = 10
-const MIN_WIDTH: float = 560.0
 const MAX_WIDTH: float = 820.0
 ## Most of the screen height the list may take before it scrolls.
 const MAX_HEIGHT_SHARE: float = 0.42
+## Big screens show enough rows in a smaller share, keeping the map in view.
+const ROOMY_HEIGHT_SHARE: float = 0.32
 const DOT_SIZE: Vector2 = Vector2(26, 26)
 const BAR_SIZE: Vector2 = Vector2(120, 14)
 
@@ -36,6 +36,7 @@ const NEW_HEADING: String = "New faces"
 const NOBODY_YET: String = "Nobody yet - neighbours gather at cafés and parks."
 const ROW_FORMAT: String = "%s  -  %s"
 
+var _sheet: BottomSheet
 var _panel: PanelContainer
 var _title: Label
 var _actor_button: Button
@@ -45,16 +46,10 @@ var _rows: VBoxContainer
 
 func _ready() -> void:
 	layer = PANEL_LAYER
-	var root: MarginContainer = MarginContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	root.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
-	add_child(root)
+	_sheet = BottomSheet.new()
+	add_child(_sheet)
 	_panel = PanelContainer.new()
-	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	root.add_child(_panel)
+	_sheet.add_panel(_panel, func() -> float: return MAX_WIDTH)
 	var column: VBoxContainer = VBoxContainer.new()
 	_panel.add_child(column)
 	var header: HBoxContainer = HBoxContainer.new()
@@ -72,10 +67,13 @@ func _ready() -> void:
 	header.add_child(close_button)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# Keep the scroll bar beside the "Say hello" buttons, not on top of them.
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	column.add_child(_scroll)
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_rows)
+	get_viewport().size_changed.connect(_resize_scroll)
 	hide()
 
 
@@ -100,15 +98,12 @@ func show_people(title: String, actor_text: String, switchable: bool, known: Arr
 		_add_heading(NEW_HEADING)
 		for person: Dictionary in new_faces:
 			_rows.add_child(_new_face_row(person))
-	var screen: Vector2 = _panel.get_viewport().get_visible_rect().size
-	var width: float = clampf(screen.x - SCREEN_MARGIN * 2.0, minf(MIN_WIDTH, screen.x - SCREEN_MARGIN * 2.0), MAX_WIDTH)
-	_panel.custom_minimum_size.x = width
-	_scroll.custom_minimum_size = Vector2(width - SCREEN_MARGIN * 2.0, minf(_rows.get_combined_minimum_size().y, screen.y * MAX_HEIGHT_SHARE))
+	_resize_scroll()
 	if not visible:
 		AudioManager.play("panel_open")
 	show()
 	# Wrapped labels settle a frame later; size the scroll area again then.
-	_resize_scroll.call_deferred(screen.y)
+	_resize_scroll.call_deferred()
 
 
 ## Hides the panel and emits [signal closed].
@@ -125,8 +120,9 @@ func get_covered_height() -> float:
 	return maxf(0.0, _panel.get_viewport_rect().size.y - _panel.get_global_rect().position.y)
 
 
-func _resize_scroll(screen_height: float) -> void:
-	_scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, screen_height * MAX_HEIGHT_SHARE)
+func _resize_scroll() -> void:
+	var share: float = ROOMY_HEIGHT_SHARE if UiScale.is_roomy() else MAX_HEIGHT_SHARE
+	_scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, _panel.get_viewport_rect().size.y * share)
 
 
 func _known_row(person: Dictionary) -> VBoxContainer:

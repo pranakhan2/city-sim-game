@@ -423,7 +423,7 @@ func _process(_delta: float) -> void:
 	_camera_rig.top_inset = maxf(_hud.get_bottom_edge(), _hint.get_top_inset())
 	_camera_rig.left_inset = _hint.get_left_inset()
 	_games_list.set_top(_hud.get_bottom_edge())
-	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
+	_toast.set_area(_camera_rig.top_inset + TOAST_GAP, _hint.get_right_edge())
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
 	if inset_changed:

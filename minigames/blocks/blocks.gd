@@ -438,8 +438,8 @@ func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
 	_layout.vertical = portrait
 	_play_box.vertical = portrait
-	_margin.add_theme_constant_override("margin_left", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_right", SCREEN_MARGIN)
+	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
+	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
 	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
 	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
 	_tray_margin.add_theme_constant_override("margin_top", 0 if portrait else LANDSCAPE_TRAY_TOP_MARGIN)

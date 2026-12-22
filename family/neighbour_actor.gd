@@ -101,6 +101,7 @@ func _ready() -> void:
 	add_child(_figure)
 	_tag = _create_tag()
 	add_child(_tag)
+	UiScale.changed.connect(func() -> void: _tag.pixel_size = TAG_PIXEL_SIZE * UiScale.world_label_factor())
 	_map.map_changed.connect(_on_map_changed)
 	_start_somewhere()
 
@@ -274,7 +275,7 @@ func _stand_point(building: Dictionary) -> Vector3:
 	var side: Vector2 = Vector2(-front.y, front.x)
 	var spread: float = (float(_slot % STAND_SLOTS) - (STAND_SLOTS - 1) / 2.0) * STAND_SPREAD
 	var offset: Vector2 = (front * STAND_DEPTH + side * spread) * PlaceholderArt.CELL_SIZE
-	return _map.get_building_door_world(building) + Vector3(offset.x, 0.0, offset.y)
+	return _map.get_walkways().keep_off_bays(_map.get_building_door_world(building) + Vector3(offset.x, 0.0, offset.y))
 
 
 func _on_map_changed() -> void:
@@ -309,7 +310,7 @@ func _create_tag() -> Label3D:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.fixed_size = true
-	label.pixel_size = TAG_PIXEL_SIZE
+	label.pixel_size = TAG_PIXEL_SIZE * UiScale.world_label_factor()
 	label.font_size = TAG_FONT_SIZE
 	label.outline_size = TAG_OUTLINE_SIZE
 	label.outline_modulate = TAG_OUTLINE_COLOUR

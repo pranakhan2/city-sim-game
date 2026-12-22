@@ -5,7 +5,7 @@
 ## Display only: it shows entries prepared by [GamesDirectory] (see
 ## [method GamesDirectory.get_entries]) and reports presses through
 ## signals; city.gd decides what happens. Sits just below the HUD on the
-## right (full width in portrait) and scrolls if the screen is short.
+## right (full width on upright phones) and scrolls if the screen is short.
 class_name GamesList
 extends CanvasLayer
 
@@ -154,7 +154,9 @@ func _fit_to_screen() -> void:
 	if not visible:
 		return
 	var screen: Vector2 = _panel.get_viewport_rect().size
-	var width: float = minf(MAX_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
+	var full_width: float = screen.x - SCREEN_MARGIN * 2.0
+	var upright_phone: bool = screen.y > screen.x and not UiScale.is_roomy()
+	var width: float = full_width if upright_phone else minf(MAX_WIDTH, full_width)
 	var top: float = _top + SCREEN_MARGIN / 2.0
 	_scroll.custom_minimum_size = Vector2(0.0, 0.0)
 	_panel.size = Vector2(width, 0.0)

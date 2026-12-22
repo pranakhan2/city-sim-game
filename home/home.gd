@@ -417,7 +417,7 @@ func _process(delta: float) -> void:
 	_age_household(delta)
 	_comfort_panel.set_top(_hud.get_bottom_edge())
 	_frame_room_beside_panels()
-	_toast.set_top_offset(_hint.get_bottom_edge() + TOAST_GAP)
+	_toast.set_area(_camera_rig.top_inset + TOAST_GAP, _hint.get_right_edge())
 	var inset: float = maxf(_menu.get_covered_height(), _card.get_covered_height())
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	# The floating Decorate button gives way to any bottom panel.

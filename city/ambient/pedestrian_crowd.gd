@@ -4,7 +4,14 @@
 ## when the city opens), walks along the pavement ([Walkways], crossing
 ## only at zebras and waiting at the kerb for cars) to somewhere nice -
 ## lingering by a bench, park, fountain or flower bed, or window-shopping
-## at a door - a few times, then goes into a shop or home and is gone.
+## at a door - a few times, then walks in through the door of a shop or
+## home and is gone.
+##
+## Nobody ever appears, vanishes or changes size in view: people come out
+## from behind a front door and go in through one ([member Walker.inside]);
+## anywhere else they are only added or taken away where the player can't
+## see. The one exception is someone left standing off the roads after the
+## player bulldozed them: they fade out ([ActorFade]).
 ##
 ## They are deliberately not the family: smaller, muted clothes, hair
 ## colours the family doesn't use (data/ambient.json), no bubbles, and not
@@ -14,7 +21,7 @@
 ## ([method CityMap.find_path]); the walk itself is a [WalkRoute] from
 ## [method CityMap.get_walkways], once per leg. On a map change everyone
 ## out walking re-plans from where they stand (their place vanished: a new
-## one; stranded off the roads: they fade away).
+## one; stranded off the roads: they fade out).
 class_name PedestrianCrowd
 extends Node3D
 
@@ -22,10 +29,12 @@ extends Node3D
 enum Goal { ENTER, WINDOW_SHOP, LINGER, WANDER }
 
 ## What a person is doing.
-enum Activity { APPEARING, WALKING, PAUSED, LEAVING }
+enum Activity { COMING_OUT, WALKING, PAUSED, GOING_IN, FADING }
 
-## Seconds to grow in at a door / shrink away into one.
-const FADE_SECONDS: float = 0.4
+## How far behind a building's front wall someone is completely hidden, and
+## how low a building may be to hide them.
+const HIDDEN_DEPTH: float = 0.28
+const MIN_HIDING_HEIGHT: float = 1.15
 
 ## A waypoint counts as reached within this distance.
 const ARRIVE_DISTANCE: float = 0.05
@@ -43,7 +52,7 @@ const STAND_REACH: float = 0.8
 ## Random destinations tried before giving up and wandering.
 const ROUTE_ATTEMPTS: int = 4
 
-## Cells walked when there is nowhere to go (then they fade away).
+## Cells walked when there is nowhere to go.
 const WANDER_CELLS: Vector2i = Vector2i(4, 9)
 
 ## Walking speed varies a little per person (+- this share).
@@ -53,6 +62,9 @@ const SPEED_VARIATION: float = 0.15
 const BOB_HEIGHT: float = 0.035
 const BOB_STEPS_PER_SECOND: float = 3.5
 const TURN_SMOOTHING: float = 10.0
+
+## People within this distance (world units) of the view count as visible.
+const VIEW_MARGIN: float = 1.2
 
 ## Fallbacks when data/ambient.json "pedestrians" lacks a value.
 const DEFAULTS: Dictionary = {"walk_speed": 1.1, "sidewalk_jitter": 0.05, "scale": 1.0}
@@ -75,7 +87,9 @@ class Walker:
 	## Direction to face while paused there.
 	var facing: Vector3 = Vector3.BACK
 	var activity: Activity = Activity.WALKING
-	## Seconds left appearing / paused / leaving.
+	## Where they are hidden behind the door they come out of / go in at.
+	var inside: Vector3
+	## Seconds left paused / fading.
 	var timer: float = 0.0
 	## Places still to visit before going in somewhere.
 	var stops_left: int = 0
@@ -91,6 +105,8 @@ var _city_map: CityMap
 var _settings: Dictionary = {}
 var _rng: RandomNumberGenerator
 var _cast_shadows: bool = false
+## func(point: Vector3, radius: float) -> bool: can the player see it?
+var _can_see: Callable
 var _lanes: RoadLanes
 var _walkways: Walkways
 var _walkers: Array[Walker] = []
@@ -102,12 +118,14 @@ var _enter_places: Array[Dictionary] = []
 var _linger_places: Array[Dictionary] = []
 
 
-## Wires the crowd up. [param settings] is data/ambient.json "pedestrians".
-func setup(city_map: CityMap, settings: Dictionary, rng: RandomNumberGenerator, cast_shadows: bool) -> void:
+## Wires the crowd up. [param settings] is data/ambient.json
+## "pedestrians"; [param can_see] as in [method CarTraffic.setup].
+func setup(city_map: CityMap, settings: Dictionary, rng: RandomNumberGenerator, cast_shadows: bool, can_see: Callable = Callable()) -> void:
 	_city_map = city_map
 	_settings = settings
 	_rng = rng
 	_cast_shadows = cast_shadows
+	_can_see = can_see
 	for hex: Variant in settings.get("body_colours", ["#8c9aa8"]):
 		_body_colours.append(Color.from_string(String(hex), Color.GRAY))
 	for hex: Variant in settings.get("hair_colours", ["#6e6a66"]):
@@ -122,8 +140,10 @@ func set_lanes(lanes: RoadLanes, walkways: Walkways) -> void:
 	_walkways = walkways
 	_rebuild_places()
 	for walker: Walker in _walkers:
-		if walker.activity == Activity.LEAVING or walker.activity == Activity.PAUSED:
-			if walker.activity == Activity.PAUSED and not _is_destination_standing(walker):
+		if walker.activity == Activity.FADING:
+			continue
+		if walker.activity == Activity.PAUSED or walker.activity == Activity.GOING_IN:
+			if not _is_destination_standing(walker):
 				_replan_from_here(walker)
 			continue
 		if not _is_destination_standing(walker) or not _replan_same_goal(walker):
@@ -144,13 +164,14 @@ func get_positions() -> Array[Vector3]:
 
 
 ## Adds a townsperson. With [param mid_walk] they are already out walking
-## somewhere (filling the town when it opens); otherwise they step out of
-## a building. Returns false if there is nowhere for them.
+## somewhere (filling the town before anyone sees it); otherwise they step
+## out of a front door - or, in a town without one, start somewhere out of
+## view. Returns false if there is nowhere for them.
 func spawn(mid_walk: bool) -> bool:
 	if _lanes == null or _lanes.get_cell_count() == 0:
 		return false
 	var walker: Walker = _new_walker()
-	var placed: bool = _place_on_road(walker) if mid_walk or _enter_places.is_empty() else _place_at_door(walker)
+	var placed: bool = _place_on_road(walker, mid_walk) if mid_walk or _enter_places.is_empty() else _place_at_door(walker)
 	if not placed:
 		return false
 	walker.node = _create_node()
@@ -173,9 +194,8 @@ func step(delta: float) -> void:
 		var walker: Walker = _walkers[index]
 		walker.clock += delta
 		match walker.activity:
-			Activity.APPEARING:
-				walker.timer -= delta
-				if walker.timer <= 0.0:
+			Activity.COMING_OUT:
+				if _walk_straight(walker, _door_step(walker), delta):
 					walker.activity = Activity.WALKING
 			Activity.WALKING:
 				_walk(walker, delta)
@@ -183,16 +203,47 @@ func step(delta: float) -> void:
 				walker.timer -= delta
 				if walker.timer <= 0.0:
 					_continue_outing(walker)
-			Activity.LEAVING:
-				walker.timer -= delta
-				if walker.timer <= 0.0:
-					walker.node.queue_free()
-					_walkers.remove_at(index)
+			Activity.GOING_IN:
+				if _walk_straight(walker, walker.inside, delta):
+					_remove_at(index)
 					continue
+			Activity.FADING:
+				walker.timer -= delta
+				ActorFade.apply(walker.node, walker.timer / ActorFade.SECONDS)
+				if walker.timer <= 0.0:
+					_remove_at(index)
+					continue
+		if walker.goal == Goal.WANDER and walker.activity == Activity.WALKING and walker.route.is_finished() and not _is_seen(walker.position):
+			_remove_at(index)
+			continue
 		_update_transform(walker, delta, false)
 
 
+func _remove_at(index: int) -> void:
+	_walkers[index].node.queue_free()
+	_walkers.remove_at(index)
+
+
+func _is_seen(point: Vector3) -> bool:
+	return _can_see.is_valid() and bool(_can_see.call(point, VIEW_MARGIN))
+
+
 # --- Walking -------------------------------------------------------------------------
+
+## Walks in a straight line (through a door); true on arrival.
+func _walk_straight(walker: Walker, target: Vector3, delta: float) -> bool:
+	var offset: Vector3 = target - walker.position
+	offset.y = 0.0
+	if offset.length() > 0.01:
+		walker.facing = offset.normalized()
+	walker.position = walker.position.move_toward(target, walker.speed * delta)
+	return walker.position.distance_to(target) < 0.01
+
+
+## Where the walk along the pavement begins for someone coming out.
+func _door_step(walker: Walker) -> Vector3:
+	return walker.route.points[0] if walker.route != null and walker.route.is_valid() else walker.position
+
 
 func _walk(walker: Walker, delta: float) -> void:
 	if walker.route == null or walker.route.is_finished():
@@ -212,8 +263,12 @@ func _walk(walker: Walker, delta: float) -> void:
 
 func _arrive(walker: Walker) -> void:
 	match walker.goal:
-		Goal.ENTER, Goal.WANDER:
-			_start_leaving(walker)
+		Goal.ENTER:
+			walker.activity = Activity.GOING_IN
+			walker.inside = _inside_point(walker.destination)
+		Goal.WANDER:
+			# Strolls on until nobody is looking (see step).
+			_plan_wander(walker, _nearest_road(walker.position))
 		Goal.WINDOW_SHOP:
 			_pause(walker, _settings.get("window_shop_seconds", DEFAULT_WINDOW_SECONDS))
 		Goal.LINGER:
@@ -235,12 +290,13 @@ func _continue_outing(walker: Walker) -> void:
 	walker.activity = Activity.WALKING
 	var start: Vector2i = _city_map.get_building_entrance_cell(walker.destination)
 	if start == CityGrid.NO_CELL or not _lanes.is_road(start) or not _plan_leg(walker, start):
-		_start_leaving(walker)
+		_replan_from_here(walker)
 
 
-func _start_leaving(walker: Walker) -> void:
-	walker.activity = Activity.LEAVING
-	walker.timer = FADE_SECONDS
+func _fade_out(walker: Walker) -> void:
+	walker.activity = Activity.FADING
+	walker.timer = ActorFade.SECONDS
+	ActorFade.begin(walker.node)
 
 
 # --- Planning ------------------------------------------------------------------------
@@ -275,8 +331,10 @@ func _plan_leg(walker: Walker, start: Vector2i) -> bool:
 	return _plan_wander(walker, start)
 
 
-## Nowhere to go: a short random walk, then fade away.
+## Nowhere to go in particular: a short random stroll.
 func _plan_wander(walker: Walker, start: Vector2i) -> bool:
+	if start == CityGrid.NO_CELL:
+		return false
 	var route: Array[Vector2i] = [start]
 	var cell: Vector2i = start
 	for _step: int in _rng.randi_range(WANDER_CELLS.x, WANDER_CELLS.y):
@@ -315,10 +373,25 @@ func _stand_point(place: Dictionary, entrance: Vector2i, goal: Goal) -> Vector3:
 			break
 	var stand: Vector3 = _city_map.cell_to_world(entrance) + towards * PlaceholderArt.CELL_SIZE / 2.0 * STAND_REACH
 	if goal == Goal.ENTER:
-		var door: Vector3 = _city_map.get_building_door_world(place)
-		if door.distance_to(_city_map.cell_to_world(entrance)) <= PlaceholderArt.CELL_SIZE * 0.75:
-			stand = door
-	return stand
+		return _city_map.get_building_door_world(place)
+	return _city_map.get_walkways().keep_off_bays(stand)
+
+
+## A point behind the front door of [param place], out of sight.
+func _inside_point(place: Dictionary) -> Vector3:
+	var door: Vector3 = _city_map.get_building_door_world(place)
+	var inwards: Vector2i = -CityGrid.get_front_direction(int(place["rotation"]))
+	var footprint: Array = _city_map.get_definition(place).get("footprint", [1, 1])
+	var to_wall: float = float(footprint[1]) * PlaceholderArt.CELL_SIZE * (1.0 - PlaceholderArt.BUILDING_FOOTPRINT_FILL) / 2.0
+	return door + Vector3(inwards.x, 0.0, inwards.y) * (to_wall + HIDDEN_DEPTH)
+
+
+## True if people can walk in and out of [param place] through its front
+## door: the door is by the road and the building is big enough to hide them.
+func _has_usable_door(place: Dictionary, entrance: Vector2i) -> bool:
+	if float(_city_map.get_definition(place).get("height", 0.0)) < MIN_HIDING_HEIGHT:
+		return false
+	return _city_map.get_building_door_world(place).distance_to(_city_map.cell_to_world(entrance)) <= PlaceholderArt.CELL_SIZE * 0.75
 
 
 ## True if the walker's place (if any) is still where it was.
@@ -353,12 +426,12 @@ func _count_fallback() -> void:
 
 
 ## After a map change broke the plan: walk on from the nearest road, or
-## fade away when stranded off the roads.
+## fade out when stranded off the roads.
 func _replan_from_here(walker: Walker) -> void:
 	var here: Vector2i = _nearest_road(walker.position)
 	walker.activity = Activity.WALKING
 	if here == CityGrid.NO_CELL or not _plan_leg(walker, here):
-		_start_leaving(walker)
+		_fade_out(walker)
 
 
 func _nearest_road(world_position: Vector3) -> Vector2i:
@@ -381,7 +454,7 @@ func _rebuild_places() -> void:
 			continue
 		if LINGER_STYLES.has(String(definition.get("style", ""))):
 			_linger_places.append(building)
-		elif ENTER_CATEGORIES.has(String(definition.get("category", ""))):
+		elif ENTER_CATEGORIES.has(String(definition.get("category", ""))) and _has_usable_door(building, entrance):
 			_enter_places.append(building)
 
 
@@ -397,7 +470,7 @@ func _new_walker() -> Walker:
 	return walker
 
 
-## Steps out of a random building's door.
+## Steps out of a random building's door, from inside.
 func _place_at_door(walker: Walker) -> bool:
 	var home: Dictionary = _enter_places[_rng.randi_range(0, _enter_places.size() - 1)]
 	var entrance: Vector2i = _city_map.get_building_entrance_cell(home)
@@ -405,16 +478,20 @@ func _place_at_door(walker: Walker) -> bool:
 	walker.position = _stand_point(home, entrance, Goal.ENTER)
 	if not _plan_leg(walker, entrance):
 		return false
-	walker.activity = Activity.APPEARING
-	walker.timer = FADE_SECONDS
+	walker.position = _inside_point(home)
+	walker.facing = (_stand_point(home, entrance, Goal.ENTER) - walker.position).normalized()
+	walker.activity = Activity.COMING_OUT
 	return true
 
 
-## Already walking, somewhere random on the roads.
-func _place_on_road(walker: Walker) -> bool:
+## Already walking, somewhere random on the roads - unless
+## [param may_be_seen], only where the player can't see it.
+func _place_on_road(walker: Walker, may_be_seen: bool) -> bool:
 	var cells: Array[Vector2i] = _lanes.get_cells()
 	var start: Vector2i = cells[_rng.randi_range(0, cells.size() - 1)]
 	walker.position = _walkways.get_corner_point(start, _rng.randi_range(0, RoadLanes.DIRECTION_COUNT - 1))
+	if not may_be_seen and _is_seen(walker.position):
+		return false
 	return _plan_leg(walker, start)
 
 
@@ -431,16 +508,10 @@ func _create_node() -> MeshInstance3D:
 func _update_transform(walker: Walker, delta: float, snap: bool) -> void:
 	var wanted_yaw: float = atan2(walker.facing.x, walker.facing.z)
 	walker.yaw = wanted_yaw if snap else lerp_angle(walker.yaw, wanted_yaw, 1.0 - exp(-TURN_SMOOTHING * delta))
-	var grow: float = 1.0
-	if walker.activity == Activity.APPEARING:
-		grow = 1.0 - walker.timer / FADE_SECONDS
-	elif walker.activity == Activity.LEAVING:
-		grow = walker.timer / FADE_SECONDS
-	grow = clampf(grow, 0.01, 1.0) * _value("scale")
 	var bob: float = 0.0
-	if walker.activity == Activity.WALKING:
+	if walker.activity != Activity.PAUSED and walker.activity != Activity.FADING:
 		bob = absf(sin(walker.clock * BOB_STEPS_PER_SECOND * PI)) * BOB_HEIGHT
-	walker.node.transform = Transform3D(Basis(Vector3.UP, walker.yaw).scaled(Vector3.ONE * grow), walker.position + Vector3.UP * bob)
+	walker.node.transform = Transform3D(Basis(Vector3.UP, walker.yaw).scaled(Vector3.ONE * _value("scale")), walker.position + Vector3.UP * bob)
 
 
 func _value(key: String) -> float:

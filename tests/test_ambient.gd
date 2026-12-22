@@ -23,47 +23,47 @@ func _plus_network() -> RoadLanes:
 	return RoadLanes.new(GRID_SIZE, cells)
 
 
-func test_dead_end_makes_a_u_turn() -> void:
+func test_dead_end_only_leads_back_when_asked() -> void:
 	var lanes: RoadLanes = _plus_network()
-	# (7, 5) is the east arm's end: a car heading east must come back west.
-	assert_eq(lanes.get_exit_options(Vector2i(7, 5), EAST), [] as Array[int], "no way on at a dead end")
-	assert_eq(lanes.choose_exit(Vector2i(7, 5), EAST, 0.3), WEST, "U-turn")
+	# (7, 5) is the east arm's end: a car heading east can only come back west.
+	var at_end: Vector3i = RoadLanes.state(Vector2i(7, 5), EAST)
+	assert_true(lanes.is_dead_end(Vector2i(7, 5)))
+	assert_eq(lanes.get_next_states(at_end, false), [] as Array[Vector3i], "no way on at a dead end")
+	assert_eq(lanes.get_next_states(at_end, true), [RoadLanes.state(Vector2i(6, 5), WEST)] as Array[Vector3i], "a three-point turn")
 
 
-func test_junction_never_turns_back_and_favours_straight() -> void:
+func test_junction_never_turns_back() -> void:
 	var lanes: RoadLanes = _plus_network()
-	var counts: Dictionary = {}
-	for step: int in 100:
-		var exit: int = lanes.choose_exit(Vector2i(5, 5), EAST, step / 100.0)
-		counts[exit] = int(counts.get(exit, 0)) + 1
-	assert_false(counts.has(WEST), "never straight back at a junction")
-	assert_true(int(counts.get(EAST, 0)) > int(counts.get(NORTH, 0)), "straight on is favoured")
-	assert_true(counts.has(NORTH) and counts.has(SOUTH), "both turns happen")
+	var exits: Array[int] = lanes.get_exit_options(Vector2i(5, 5), EAST)
+	assert_false(exits.has(WEST), "never straight back at a junction")
+	assert_true(exits.has(NORTH) and exits.has(EAST) and exits.has(SOUTH), "every other way")
 
 
-func test_border_exits_only_where_a_road_runs_into_the_edge() -> void:
+func test_ways_out_of_town_only_where_a_road_runs_into_the_edge() -> void:
 	var lanes: RoadLanes = _plus_network()
 	assert_true(lanes.is_border_exit(Vector2i(5, 0), NORTH), "the north arm runs into the edge")
+	assert_true(lanes.is_straight(Vector2i(5, 0)), "and simply carries on there: not a dead end")
 	assert_false(lanes.is_border_exit(Vector2i(5, 7), SOUTH), "south arm ends inside the district")
 	var along_edge: RoadLanes = RoadLanes.new(GRID_SIZE, [Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0)] as Array[Vector2i])
 	assert_false(along_edge.is_border_exit(Vector2i(4, 0), NORTH), "a road along the edge doesn't leak traffic")
-	assert_eq(lanes.get_border_entries().size(), 1, "one way into town")
-	# Leaving town is avoided mid-trip when there is another way...
-	var fork: RoadLanes = RoadLanes.new(GRID_SIZE, [Vector2i(5, 0), Vector2i(5, 1), Vector2i(6, 0)] as Array[Vector2i])
-	for step: int in 10:
-		assert_eq(fork.choose_exit(Vector2i(5, 0), NORTH, step / 10.0, [], [NORTH]), EAST, "avoided: takes the side road")
-	# ...and taken once the trip is over.
-	assert_eq(fork.choose_exit(Vector2i(5, 0), NORTH, 0.9, [NORTH]), NORTH, "preferred: leaves town")
+	assert_eq(lanes.get_border_exits().size(), 1, "one way out of town")
 
 
-func test_lanes_keep_to_the_right() -> void:
-	var offset: float = 0.4
-	# Heading north (-z), the right-hand side is east (+x).
-	for point: Vector3 in RoadLanes.lane_path(NORTH, NORTH, offset):
-		assert_true(is_equal_approx(point.x, offset), "northbound lane is on the east side")
-	var right_turn: PackedVector3Array = RoadLanes.lane_path(NORTH, EAST, offset)
-	var left_turn: PackedVector3Array = RoadLanes.lane_path(NORTH, WEST, offset)
-	assert_true(RoadLanes.polyline_length(right_turn) < RoadLanes.polyline_length(left_turn), "right turns are tighter")
+func test_finds_the_way() -> void:
+	var lanes: RoadLanes = _plus_network()
+	var out: Vector3i = RoadLanes.state(Vector2i(5, -1), NORTH)
+	var way: Array[Vector3i] = RoadLanes.trace(lanes.explore(RoadLanes.state(Vector2i(4, 5), EAST), false), out)
+	assert_eq(way.size(), 8, "along the west arm, left at the junction, out of town")
+	assert_eq(way[2], RoadLanes.state(Vector2i(5, 4), NORTH), "turns left")
+	assert_true(lanes.get_endless_states().is_empty(), "no loops here")
+	var square: Array[Vector2i] = []
+	for step: int in 3:
+		square.append_array([Vector2i(2 + step, 2), Vector2i(5, 2 + step), Vector2i(3 + step, 5), Vector2i(2, 3 + step)])
+	assert_eq(RoadLanes.new(GRID_SIZE, square).get_endless_states().size(), 24, "round the block, either way")
+
+
+func test_directions() -> void:
+	assert_eq(RoadLanes.right_of(NORTH), Vector2(1, 0), "heading north, right is east")
 	assert_eq(RoadLanes.turn_kind(NORTH, EAST), RoadLanes.Turn.RIGHT)
 	assert_eq(RoadLanes.turn_kind(NORTH, SOUTH), RoadLanes.Turn.U_TURN)
 
@@ -82,3 +82,10 @@ func test_fractional_population_means_occasional_visitors() -> void:
 	assert_false(AmbientPopulation.should_spawn(4, 3.5, 0.0, 1.0, 40.0), "at the ceiling: never")
 	assert_false(AmbientPopulation.should_spawn(0, 0.5, 0.2, 1.0, 40.0), "a visitor only now and then")
 	assert_true(AmbientPopulation.should_spawn(0, 0.5, 0.001, 1.0, 40.0), "but sometimes")
+
+
+func test_parked_cars_leave_bays_free() -> void:
+	var settings: Dictionary = {"parked_share": 0.5, "max_parked": 6}
+	assert_eq(AmbientPopulation.parked_target(settings, 0), 0, "no bays, no parked cars")
+	assert_eq(AmbientPopulation.parked_target(settings, 1), 1, "a lone bay has a car")
+	assert_eq(AmbientPopulation.parked_target(settings, 40), 6, "capped")

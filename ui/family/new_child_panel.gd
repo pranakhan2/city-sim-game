@@ -213,6 +213,7 @@ func _build() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(_scroll)
+	get_viewport().size_changed.connect(_fit)
 	_column = VBoxContainer.new()
 	_column.add_theme_constant_override("separation", 10)
 	_scroll.add_child(_column)
@@ -296,7 +297,11 @@ func _fit() -> void:
 	# panel shrinks to the step on screen instead of keeping the taller one.
 	_scroll.custom_minimum_size = Vector2(width, 0.0)
 	await get_tree().process_frame
-	_scroll.custom_minimum_size = Vector2(width, minf(_column.get_combined_minimum_size().y, screen.y - SCREEN_MARGIN * 4.0))
+	var wanted: float = _column.get_combined_minimum_size().y
+	var available: float = screen.y - SCREEN_MARGIN * 4.0
+	_scroll.custom_minimum_size = Vector2(width, minf(wanted, available))
+	# Keep the scroll bar beside the buttons instead of on top of them.
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE if wanted > available else ScrollContainer.SCROLL_MODE_AUTO
 
 
 func _wrapping(text: String, variation: StringName) -> Label:

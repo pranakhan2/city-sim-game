@@ -3,15 +3,17 @@
 ##
 ## Created by city.gd. How many there are follows the city's size
 ## ([AmbientPopulation], tuning in data/ambient.json): a new town with one
-## house and a short road sees the odd visiting car; a grown one bustles.
-## When the city opens the town is filled straight away (people already
-## out and about); after that newcomers pull out of buildings or arrive
-## from roads leaving the district, and leave the same way.
+## house and a short road has a parked car and the odd drive; a grown one
+## bustles. When the city opens the town is filled straight away (cars
+## parked and on their way, people out and about); after that cars come and
+## go between parking bays and the roads out of town, people between front
+## doors. Nobody ever appears, vanishes or changes size in view: see
+## [CarTraffic] and [PedestrianCrowd].
 ##
 ## Purely decoration: nothing is saved (every visit repopulates), nothing
 ## is pickable or collides, and build mode carries on around it. On
-## [signal CityMap.map_changed] the road network is re-read and anyone
-## whose road vanished shrinks away or finds a new way.
+## [signal CityMap.map_changed] the road network is re-read and everyone
+## finds a new way (someone whose very road is gone fades out).
 ## All movement happens in [method _process] here, one loop per kind.
 class_name AmbientLife
 extends Node3D
@@ -36,6 +38,7 @@ var _crowd: PedestrianCrowd
 var _enabled: bool = true
 var _spawn_timer: float = 0.0
 var _car_target: float = 0.0
+var _parked_target: int = 0
 var _pedestrian_target: float = 0.0
 var _refresh_queued: bool = false
 
@@ -56,11 +59,11 @@ func setup(city_map: CityMap, people_source: Callable = Callable()) -> void:
 	_traffic = CarTraffic.new()
 	_traffic.name = "Cars"
 	add_child(_traffic)
-	_traffic.setup(city_map, _settings.get("cars", {}), _rng, cast_shadows)
+	_traffic.setup(_settings.get("cars", {}), _rng, cast_shadows, _can_see)
 	_crowd = PedestrianCrowd.new()
 	_crowd.name = "Townsfolk"
 	add_child(_crowd)
-	_crowd.setup(city_map, _settings.get("pedestrians", {}), _rng, cast_shadows)
+	_crowd.setup(city_map, _settings.get("pedestrians", {}), _rng, cast_shadows, _can_see)
 	_city_map.map_changed.connect(_queue_refresh)
 	EventBus.city_level_changed.connect(_queue_refresh.unbind(1))
 	_refresh()
@@ -77,9 +80,14 @@ func set_enabled(enabled: bool) -> void:
 		_fill_town()
 
 
-## Current number of cars.
+## Current number of cars (parked ones included).
 func get_car_count() -> int:
 	return _traffic.get_count()
+
+
+## Current number of cars out on the road.
+func get_driving_car_count() -> int:
+	return _traffic.get_driving_count()
 
 
 ## Current number of townsfolk.
@@ -87,12 +95,13 @@ func get_pedestrian_count() -> int:
 	return _crowd.get_count()
 
 
-## Population targets right now ({"cars": float, "pedestrians": float}).
+## Population targets right now ({"cars": float (on the road),
+## "parked_cars": int, "pedestrians": float}).
 func get_targets() -> Dictionary:
-	return {"cars": _car_target, "pedestrians": _pedestrian_target}
+	return {"cars": _car_target, "parked_cars": _parked_target, "pedestrians": _pedestrian_target}
 
 
-## World positions of every car (tools / tests).
+## World positions of every car out on the road (the pass-by sound; tools).
 func get_car_positions() -> Array[Vector3]:
 	return _traffic.get_positions()
 
@@ -123,33 +132,43 @@ func _process(delta: float) -> void:
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_timer = float(_settings.get("spawn_interval_seconds", DEFAULT_SPAWN_INTERVAL))
-		_top_up(false)
+		_top_up()
 
 
-## Fills the town to its target at once, everyone already on the move.
+## Fills the town to its target at once, before anyone sees it.
 func _fill_town() -> void:
 	if not _enabled:
 		return
-	for _attempt: int in floori(_car_target) * 2:
-		if _traffic.get_count() >= floori(_car_target):
-			break
-		_traffic.spawn(true)
+	_traffic.fill(floori(_car_target), _parked_target)
 	for _attempt: int in floori(_pedestrian_target) * 2:
 		if _crowd.get_count() >= floori(_pedestrian_target):
 			break
 		_crowd.spawn(true)
 
 
-## A newcomer or two when below target (an occasional visitor when the
-## target is only a fraction).
-func _top_up(mid_trip: bool) -> void:
+## Someone sets off when fewer than the target are out and about (now and
+## then when the target is only a fraction), and parked cars are evened out.
+func _top_up() -> void:
 	var interval: float = float(_settings.get("spawn_interval_seconds", DEFAULT_SPAWN_INTERVAL))
 	var visitor_period: float = float(_settings.get("visitor_period_seconds", DEFAULT_VISITOR_PERIOD))
+	if AmbientPopulation.should_spawn(_traffic.get_driving_count(), _car_target, _rng.randf(), interval, visitor_period):
+		_traffic.start_trip()
+	_traffic.keep_parked(_parked_target)
 	for _spawn: int in MAX_SPAWNS_PER_CHECK:
-		if AmbientPopulation.should_spawn(_traffic.get_count(), _car_target, _rng.randf(), interval, visitor_period):
-			_traffic.spawn(mid_trip)
 		if AmbientPopulation.should_spawn(_crowd.get_count(), _pedestrian_target, _rng.randf(), interval, visitor_period):
-			_crowd.spawn(mid_trip)
+			_crowd.spawn(false)
+
+
+## True if something of size [param radius] at [param point] is in the
+## camera's view right now (buildings in between don't count as hiding it).
+func _can_see(point: Vector3, radius: float) -> bool:
+	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return false
+	for plane: Plane in camera.get_frustum():
+		if plane.distance_to(point) > radius:
+			return false
+	return true
 
 
 func _queue_refresh() -> void:
@@ -168,6 +187,7 @@ func _refresh() -> void:
 	_crowd.set_lanes(lanes, walkways)
 	var connected: int = _count_connected_buildings()
 	_car_target = AmbientPopulation.target(_settings.get("cars", {}), lanes.get_cell_count(), connected, GameState.city_level)
+	_parked_target = AmbientPopulation.parked_target(_settings.get("cars", {}), _traffic.get_bay_count())
 	_pedestrian_target = AmbientPopulation.target(_settings.get("pedestrians", {}), lanes.get_cell_count(), connected, GameState.city_level)
 
 

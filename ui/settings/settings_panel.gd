@@ -1,4 +1,4 @@
-## The settings screen: sound volumes, camera preferences, the household's
+## The settings screen: sound volumes, interface size, camera preferences, the household's
 ## "Pause aging" option and resetting the save.
 ##
 ## A full-screen overlay (dimmed background, centred panel) the main menu
@@ -18,8 +18,12 @@ signal closed
 ## Dim colour behind the panel.
 const DIM_COLOUR: Color = Color(0, 0, 0, 0.35)
 
-## Width of the panel's content column.
-const COLUMN_WIDTH: float = 520.0
+## Widest the panel's content column gets, and its gap to the screen's sides.
+const COLUMN_WIDTH: float = 600.0
+const SIDE_MARGIN: float = 24.0
+
+## Height of the slider rows (a comfortable target to grab).
+const SLIDER_HEIGHT: float = 48.0
 
 ## Slider step for the rotate sensitivity.
 const SENSITIVITY_STEP: float = 0.05
@@ -43,6 +47,10 @@ const NO_SOUND_HINT_FEATURES: PackedStringArray = ["web", "mobile"]
 const CAMERA_HEADING: String = "Camera"
 const SENSITIVITY_TEXT: String = "Rotate speed: %d%%"
 const INVERT_TEXT: String = "Invert camera rotation"
+const DISPLAY_HEADING: String = "Interface size"
+const SMALLER_TEXT: String = "Smaller"
+const LARGER_TEXT: String = "Larger"
+const RECOMMENDED_TEXT: String = "%s (recommended)"
 const FAMILY_HEADING: String = "Residents"
 const PAUSE_AGING_TEXT: String = "Pause aging (nobody grows older)"
 const SAVE_HEADING: String = "Saved game"
@@ -63,6 +71,11 @@ var _sensitivity_label: Label
 var _invert_check: CheckButton
 var _pause_aging_check: CheckButton
 var _status_label: Label
+var _layout: VBoxContainer
+var _close_button: Button
+var _size_label: Label
+var _smaller_button: Button
+var _larger_button: Button
 var _confirm_dialog: ConfirmationDialog
 ## Holds the rows so the panel scrolls when the screen is too short for it.
 var _scroll: ScrollContainer
@@ -81,22 +94,26 @@ func _ready() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	centre.add_child(panel)
 	var rows: VBoxContainer = VBoxContainer.new()
-	rows.custom_minimum_size.x = COLUMN_WIDTH
 	_rows = rows
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(_scroll)
+	# Close stays below the scroll area, so it is always in reach.
+	_layout = VBoxContainer.new()
+	panel.add_child(_layout)
+	_layout.add_child(_scroll)
 	_scroll.add_child(rows)
 	get_viewport().size_changed.connect(_fit_to_screen)
 	_add_label(rows, TITLE_TEXT, &"HeaderMedium").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_sound_section(rows)
+	_build_display_section(rows)
 	_build_camera_section(rows)
 	_build_family_section(rows)
 	_build_save_section(rows)
 	var close_button: Button = Button.new()
 	close_button.text = CLOSE_TEXT
 	close_button.pressed.connect(close)
-	rows.add_child(close_button)
+	_layout.add_child(close_button)
+	_close_button = close_button
 	_confirm_dialog = _build_confirm_dialog()
 	hide()
 
@@ -112,9 +129,10 @@ func open() -> void:
 	_update_sensitivity_label(_sensitivity_slider.value)
 	_invert_check.set_pressed_no_signal(GameSettings.get_invert_rotation())
 	_pause_aging_check.set_pressed_no_signal(GameSettings.is_aging_paused())
+	_refresh_size_row()
 	_status_label.hide()
 	show()
-	_fit_to_screen.call_deferred()
+	_fit_to_screen()
 
 
 ## Hides the panel and emits [signal closed].
@@ -126,8 +144,18 @@ func close() -> void:
 
 ## Makes the scroll area as tall as the content, or the screen if shorter.
 func _fit_to_screen() -> void:
-	var available: float = get_viewport_rect().size.y - SCREEN_MARGIN * 2.0
-	_scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, available)
+	if not visible:
+		return
+	var screen: Vector2 = get_viewport_rect().size
+	_rows.custom_minimum_size.x = minf(COLUMN_WIDTH, screen.x - (SIDE_MARGIN + ThemeBuilder.PANEL_PADDING) * 2.0)
+	# Wrapped texts only know their height once they have been given a width.
+	await get_tree().process_frame
+	var wanted: float = _rows.get_combined_minimum_size().y
+	var available: float = screen.y - SCREEN_MARGIN * 2.0 - ThemeBuilder.PANEL_PADDING * 2.0 \
+		- _close_button.get_combined_minimum_size().y - _layout.get_theme_constant("separation")
+	_scroll.custom_minimum_size.y = minf(wanted, available)
+	# Keep the scroll bar beside the buttons instead of on top of them.
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE if wanted > available else ScrollContainer.SCROLL_MODE_AUTO
 
 
 func _build_sound_section(rows: VBoxContainer) -> void:
@@ -163,13 +191,48 @@ func _add_volume_slider(rows: VBoxContainer, label: Label) -> HSlider:
 	slider.max_value = 1.0
 	slider.step = VOLUME_STEP
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size.y = SLIDER_HEIGHT
 	row.add_child(slider)
 	return slider
 
 
 func _update_volume_label(label: Label, text: String, value: float) -> void:
 	label.text = text % roundi(value * 100.0)
+
+
+## Smaller / Larger buttons either side of the current size. A stepper, not
+## a slider: the whole screen changes scale at each step, which would pull a
+## slider out from under the finger.
+func _build_display_section(rows: VBoxContainer) -> void:
+	_add_label(rows, DISPLAY_HEADING, &"Caption")
+	var row: HBoxContainer = HBoxContainer.new()
+	rows.add_child(row)
+	_smaller_button = Button.new()
+	_smaller_button.text = SMALLER_TEXT
+	_smaller_button.pressed.connect(_step_interface_size.bind(-1))
+	row.add_child(_smaller_button)
+	_size_label = _add_label(row, "", &"")
+	_size_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_size_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_larger_button = Button.new()
+	_larger_button.text = LARGER_TEXT
+	_larger_button.pressed.connect(_step_interface_size.bind(1))
+	row.add_child(_larger_button)
+
+
+func _step_interface_size(direction: int) -> void:
+	UiScale.set_interface_size(UiScale.get_next_size(direction))
+	_refresh_size_row()
+
+
+## Shows the current size; a button is off when that way changes nothing
+## (on phones the largest and smallest steps hit the readability limits).
+func _refresh_size_row() -> void:
+	var index: int = UiScale.get_interface_size()
+	var size_name: String = UiScaleRules.SIZE_NAMES[index]
+	_size_label.text = RECOMMENDED_TEXT % size_name if index == UiScaleRules.RECOMMENDED_SIZE else size_name
+	_smaller_button.disabled = UiScale.get_next_size(-1) == index
+	_larger_button.disabled = UiScale.get_next_size(1) == index
 
 
 func _build_camera_section(rows: VBoxContainer) -> void:
@@ -179,6 +242,7 @@ func _build_camera_section(rows: VBoxContainer) -> void:
 	_sensitivity_slider.min_value = GameSettings.MIN_ROTATE_SENSITIVITY
 	_sensitivity_slider.max_value = GameSettings.MAX_ROTATE_SENSITIVITY
 	_sensitivity_slider.step = SENSITIVITY_STEP
+	_sensitivity_slider.custom_minimum_size.y = SLIDER_HEIGHT
 	_sensitivity_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sensitivity_slider.value_changed.connect(_on_sensitivity_changed)
 	rows.add_child(_sensitivity_slider)

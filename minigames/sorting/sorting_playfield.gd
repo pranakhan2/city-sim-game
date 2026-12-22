@@ -29,7 +29,7 @@ const NONE: int = -2
 ## Belt height as a fraction of the playfield height, within these limits.
 const BELT_HEIGHT_RATIO: float = 0.26
 const MIN_BELT_HEIGHT: float = 96.0
-const MAX_BELT_HEIGHT: float = 150.0
+const MAX_BELT_HEIGHT: float = 220.0
 
 ## Item size as a fraction of the belt height.
 const ITEM_SIZE_RATIO: float = 0.78
@@ -45,7 +45,7 @@ const CRATE_GAP: float = 16.0
 const CRATE_ASPECT: float = 0.8
 
 ## Largest crate width, so crates stay a sensible size on big screens.
-const MAX_CRATE_WIDTH: float = 190.0
+const MAX_CRATE_WIDTH: float = 270.0
 
 ## Space between the belt and the crates (room to drag), within these limits.
 const THROW_GAP_RATIO: float = 0.12

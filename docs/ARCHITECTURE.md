@@ -8,8 +8,8 @@ core/            Autoload singletons and shared code (owned by foundation)
   debug/         DebugMode autoload, DebugRegistry, DebugCheats, DebugPresets, frame stats, log capture
 city/            City scene: CityGrid (pure rules), CityMap (API), CityView, BuildController,
                  MinigameMarkers (play badges), GamesDirectory (Games list logic),
-                 Walkways + WalkRoute (pavements, zebra crossings, pedestrian routes; node-free)
-  ambient/       AmbientLife: cosmetic cars (CarTraffic) and townsfolk (PedestrianCrowd), RoadLanes, AmbientPopulation
+                 Walkways + WalkRoute (pavements, zebra crossings, pedestrian routes; node-free), ParkingBays (kerbside bays; node-free), RoadExtras (draws bays and the roads out of town)
+  ambient/       AmbientLife: cosmetic cars (CarTraffic) and townsfolk (PedestrianCrowd), DrivePath, RoadLanes, JunctionBookings, TrafficCar, ActorFade, AmbientPopulation
 family/          FamilyController, MemberActor (walking + autonomy), NeighbourActor, NeedsLogic, Resident + household model (Household, HouseholdLife, LifeStages, RelationshipRules, HouseholdRules, ...), FamilyDebug
 home/            Home interior: HomeScene, HomeRoomView, HomeDecorator, HomeLayout, HomeComfort, HomeStore
 minigames/
@@ -29,10 +29,10 @@ ui/              HUD, menus, theme, reusable widgets
   onboarding/    Onboarding autoload (first-time guide progress), OnboardingHint (bubble + next-goal chip), NextGoal
   toast/         Toast (brief messages)
   debug/         Debug overlay: DebugOverlay, DebugBugButton, DebugPanel, DebugPerfReadout + sections/ (built-in tabs)
-  widgets/       CostRow, LockIcon, SafeArea, MinigameIcon (procedural mini-game badges), GameLogo (procedural logo), ButtonJuice (hover/press scale)
+  widgets/       BottomSheet (holder for panels along the bottom edge), CostRow, LockIcon, SafeArea, MinigameIcon (procedural mini-game badges), GameLogo (procedural logo), ButtonJuice (hover/press scale)
 data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture, onboarding, main_menu, markers, ambient)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
-tools/           run_tests.sh, screenshot.sh, build_theme.gd, build_boot_splash.gd
+tools/           run_tests.sh, screenshot.sh, traffic_sweep.sh, build_theme.gd, build_boot_splash.gd
 docs/            DESIGN, ARCHITECTURE, BALANCE (economy assumptions and tuning notes)
 ```
 
@@ -44,7 +44,8 @@ docs/            DESIGN, ARCHITECTURE, BALANCE (economy assumptions and tuning n
 | `GameState`  | The single source of truth that gets saved: resources, city level/xp, placed buildings, family members, unlock flag, per-system sections. |
 | `Economy`    | `can_afford(cost)`, `spend(cost)`, `grant(reward)`; turns mini-game results into rewards using `data/rewards.json`; pays out on `minigame_finished`. |
 | `SaveManager`| Serialises `GameState` to `user://save.json`; loads at startup; autosaves on change (debounced 2 s), on window close and when the app is backgrounded. Versioned format. |
-| `SceneRouter`| Switches between menus, city, home interior and mini-games with a fade; remembers where to return after a mini-game; hands context to the home scene; adapts the UI base size to portrait/landscape. |
+| `UiScale`    | (`core/ui_scale.gd`) Sizes the logical canvas to the physical screen and the player's "Interface size". See "UI scale" below. |
+| `SceneRouter`| Switches between menus, city, home interior and mini-games with a fade; remembers where to return after a mini-game; hands context to the home scene. |
 | `Onboarding` | (`ui/onboarding/onboarding_controller.gd`) First-time guide progress: current step, completion on EventBus events, step rewards, skip. Draws nothing; see "Onboarding" below. |
 | `DebugMode`  | (`core/debug/debug_mode.gd`) Playtest tools: the bug button and debug panel in every scene, once switched on. Off = nothing created or processed. See "Debug mode" below. |
 
@@ -144,6 +145,7 @@ presses never move the camera.
 - `create_warning_marker() -> Node3D` - billboard "!" for buildings that aren't working (not used on play buildings: their badge shows it)
 - `is_play_building(definition) -> bool` - hosts a mini-game registered in `minigames.json`; such buildings get a **rooftop play sign** (accent-coloured roof trim + a sign board with a white "play" triangle, sizes in `data/markers.json` "sign") added by `create_building*`; `get_play_accent_colour()` (the shared "play" colour, `markers.json`)
 - Ambient actors, each ONE merged vertex-coloured mesh (one draw call), cached per look: `create_vehicle_mesh(style, colour) -> Mesh` (`VEHICLE_CAR` / `VEHICLE_VAN` / `VEHICLE_BUS`; origin on the ground, front +z), `get_vehicle_length(style)`, `create_townsperson_mesh(body, hair = transparent) -> Mesh` (same build as `create_person`), `get_vertex_colour_material()`
+- `get_parking_bay_mesh()`, `get_tunnel_road_mesh()` - the kerbside bay and the road out of town (sizes: `BAY_*`, `TUNNEL_*`), drawn by `RoadExtras`
 - `get_ghost_material(colour)`, `apply_ghost_look(node, colour)` - see-through previews
 - `create_person(body_colour, hair_colour = transparent) -> Node3D` - origin at feet, faces +z (eyes), legs + body + head, optional hair cap; `PERSON_TOTAL_HEIGHT` = top of head. One merged mesh (the `create_townsperson_mesh` one) under the node: move / turn / scale / hide the node, there are no per-part children
 - `create_ground_tile(colour)`, `create_ground(cells: Vector2i)` (centred on origin; ONE mesh, checker in vertex colours, `get_ground_mesh(cells)`), `create_box(size, colour)`
@@ -217,6 +219,15 @@ People never walk in the carriageway except straight across a zebra.
   the carriageway they shift `pass_offset` outwards when it is on their
   left, plus a per-walker `lateral`, so people walking opposite ways pass
   on different lines; on a zebra they keep right by a quarter of that.
+- **Parking bays** (`ParkingBays.find`, `get_parking_bays()`, at most
+  `max_parking_bays`): a lay-by two straight road cells long, let into the
+  pavement on the right-hand side near a home, shop or fun building - only
+  where the building plots beside it leave room to walk behind, away from
+  zebras, junctions and front doors. It takes no buildable cell and simply
+  goes away when something is built that leaves no room. The walk line
+  swings out behind it (1.17 instead of 0.83); no route cuts through one,
+  and `keep_off_bays(point)` moves a standing spot behind it. Bays and
+  zebras depend only on the map, so art, cars and people always agree.
 - **Right of way** (per crossing, stamps keyed by frame number; "recent" =
   this frame or the one before): a walker at the kerb of a crossing leg
   `claim_approach`es it and waits while `is_blocked_for_people` (a car has
@@ -288,54 +299,76 @@ town is filled straight away (people already mid-walk), then topped up.
   per_level x (level - 1)`, capped at `max`, none below `min_road_cells`. A
   fractional target becomes an occasional visitor. All in `data/ambient.json`
   (also the master `enabled` switch and `cast_shadows`).
+- **Nobody ever shrinks, pops or teleports in view.** Cars and people are
+  added and taken away only behind something (a front door, the tunnel out
+  of town) or where the camera can't see (`AmbientLife._can_see`: frustum
+  test). The one exception: the player bulldozes the road or bay under
+  somebody - they fade out over half a second (`ActorFade`).
 - Roads (`RoadLanes`, node-free, tested): built from `CityGrid` road cells on
-  every `map_changed`. **Cars keep to the right-hand side** (`lane_offset`
-  right of the centre line, inside the 0.6 carriageway); lane polylines per
-  (entry, exit) direction are precomputed and cached (tight right turns,
-  wide left turns), and `kerb_lane_path` cuts one at the kerb for a car
-  pulling into / out of a building or the end of a dead end. Exits: never
-  straight back; a road that runs into the district edge leads out of town.
-- Cars (`CarTraffic`): appear by pulling out of a building's entrance (homes,
-  shops, fun), out of the end of a dead end or driving in from a road
-  leaving the district, drive `trip_cells` cells choosing random turns
-  (straight favoured, avoiding dead ends mid-trip), then pull into a
-  building, the end of a dead end or drive out of town - growing/shrinking
-  at the kerb, never on the pavement. Rules (no physics):
-  - keep `gap` behind the car ahead in their lane (oncoming cars seen across
-    a turn don't count); when that one is queuing, stop short of a zebra;
+  every `map_changed`; states are (cell, heading). `explore` / `trace` find
+  ways, `get_border_exits` the roads that run into the district edge (out of
+  town), `get_endless_states` the loops a bus can go round for ever.
+- How a car moves (`DrivePath`, node-free, tested): a whole trip is ONE
+  smooth path planned before setting off, made of pieces (straight, turn,
+  three-point turn, into / out of a bay, to / from the tunnel). A point on
+  it is where the rear axle is and the car points along it, so the pose is
+  a function of the distance driven and nothing else: **a standing car
+  cannot turn**, and every turn is as wide as its path. Never smooth or
+  nudge a car's position or heading separately. Speed limits are part of
+  the path (bends by `grip`, bays, the end) with braking worked out
+  backwards. Piece shapes are cached and shared: read only (packed arrays
+  are passed by reference - reversing one in place once made every car
+  swivel in its lane). Cars drive on the right, `lane_offset` from the
+  centre line.
+- Trips (`CarTraffic`): a car starts in a parking bay (waits for a gap,
+  pulls out) or drives in from out of town, and ends in a free bay
+  (reserved for it) or out of town. Dead ends are avoided; only when
+  nothing can be reached otherwise does a car (never a van or bus) make a
+  slow three-point turn at the end of the road, and vans don't park where
+  they could not leave. Buses don't park: through town, or round and round.
+  The population target counts cars on the road; besides those,
+  `parked_share` of the bays (at most `max_parked`) hold a parked car. A new
+  town has one bay: one parked car that goes for the occasional drive. A
+  road at the district edge goes on for 7 units and into a tunnel under a
+  hill, inside which cars come and go.
+- Traffic rules (no physics):
+  - keep `gap` behind the car ahead on their path (oncoming cars don't
+    count); when that one is queuing, stop short of a zebra;
   - junctions and dead ends take one car at a time, bends one direction at
-    a time (bodies swing across the other lane on the turn). A car books
-    the next such cell - and the one after, if it drives straight on into
-    another, so two cars never each hold what the other needs - when it
-    gets close, waits with its bumper `JUNCTION_STOP_MARGIN` back, goes in
-    arrival order, frees it once its tail is out;
-  - turn into a driveway only to the right (own side) out on the road, and
-    pull out of one into the near lane;
-  - the body is drawn between its wheels, turned along the line between
-    them, so long vehicles follow curves without swinging out;
+    a time (`JunctionBookings`). A car books the next such cell - and any
+    directly after it with no room to stop between, so two cars never each
+    hold what the other needs - when it gets close, waits with its bumper
+    `JUNCTION_STOP_MARGIN` back, longest-waiting first, frees it once its
+    tail is out;
   - **zebras**: stop before the line (any part of the body, plus
     `PERSON_CLEARANCE`) for anyone on or walking up to a crossing; mark
     crossings the car is on or can no longer stop for (`crossing_stop_margin`,
-    emergency braking up to 2x for someone who stepped out late), so people
-    wait; after `crossing_patience_seconds` stopped, take the turn (people
-    not yet on the zebra let it go). No braking for people anywhere else:
-    nobody is ever in the carriageway outside a zebra.
+    harder braking for someone who stepped out late), so people wait; after
+    `crossing_patience_seconds` stopped, take the turn (people not yet on
+    the zebra let it go). No braking for people anywhere else: nobody is
+    ever in the carriageway outside a zebra;
   - after `give_up_wait_seconds` waiting, a car ignores other cars for 2 s
-    (traffic can never lock up for good) but still stops for anyone on a
-    zebra. `CarTraffic.stats` counts `ghost_through`, `crossing_stops`,
-    `priority_turns`. Measured over 3000-5000 frames in the big city / end
-    game presets: 0 ghosts, 0 people in the carriageway outside a zebra,
-    car-car and car-person contacts only grazing (< 0.05 units).
+    (a safety net; 0 times in all measurements) but still stops for people.
+    `CarTraffic.stats` counts `ghost_through`, `crossing_stops`,
+    `priority_turns`, `faded`.
+- Checks: `tests/test_traffic.gd` watches every car every step through
+  `TrafficProbe` (turn rate, sideslip, jumps, scale, kerbs, touching,
+  appearing / vanishing in view) on small maps (`TrafficMaps`);
+  `tools/traffic_sweep.sh` does it for much longer. Run it after any change
+  here - and look at the cars: counters alone missed the swivelling.
 - Townsfolk (`PedestrianCrowd`): smaller, muted, no family hair colours, no
   bubbles, never tappable. They step out of a building, walk the pavements
   (`Walkways.route_to_point` / `route_to_cell`, reachability from
   `CityMap.find_path`), linger by benches / parks / fountains / flower beds
-  or window-shop, then go into a shop or home.
-- Map changes: a car whose road or way ahead is removed shrinks away and
-  every booking is redone; people whose route or destination vanished
-  re-plan on the new pavements (or fade away if stranded). Build mode
+  or window-shop, then walk in through the front door of a shop or home (one
+  tall enough to hide them) and are gone; new ones come out the same way.
+- Map changes: a car whose way ahead is removed plans another one from where
+  it can still get to (none: it stops and is removed once out of view, or
+  fades after a while); a parked car whose bay went drives off; every booking
+  is redone; people whose route or destination vanished re-plan on the new
+  pavements. Build mode
   carries on regardless; nothing here takes input.
-- Cost (measured, big city preset: ~18 cars + ~26 people): ~0.65 ms of
+- Cost (measured, big city preset: ~15 cars + ~26 people): ~0.5 ms of
   script per frame headless (cars, crossings and walkers); +10-20 draw
   calls on screen. Building the pavement graph after a map change: ~3.4 ms
   in the big city (most of it finding building entrances).
@@ -589,7 +622,7 @@ A light, skippable first-time guide, then a permanent "next goal" chip.
   (`application/config/name`) and version (`application/config/version`).
 
 ## Settings
-`SettingsPanel` (main menu) offers rotate speed, invert rotation and
+`SettingsPanel` (main menu) offers interface size (see "UI scale"), rotate speed, invert rotation and
 "Reset save..." (confirmation, then `SaveManager.start_new_game()`).
 Preferences live in `user://settings.cfg` via `GameSettings` (static),
 separate from the save so a reset keeps them; scenes call
@@ -738,6 +771,8 @@ How the city is drawn:
   node churn. There are no per-building nodes: picking uses CityMap's
   boxes (`pick_building`), the moved building is left out via
   `hidden_origin`, warning "!" labels are kept per building origin.
+- **Parking bays and roads out of town**: `RoadExtras` (`city/road_extras.gd`),
+  one MultiMesh each, laid over the road pieces from `Walkways`.
 - **Merged meshes**: `MeshParts` (`core/art/mesh_parts.gd`) collects boxes,
   cylinders, spheres, prisms, capsules (low-poly: `LOW_POLY_*` /
   `SMALL_*` segment counts) and bakes them into one vertex-coloured
@@ -786,9 +821,61 @@ Theme > Custom), generated from `ui/theme/theme_builder.gd`
 `title_height` (expand margin) so the title sits inside it.
 Default buttons are ~64 px tall.
 
-Portrait support: the base size is 1280x720; when the window is taller than
-wide, SceneRouter swaps it to 720x1280 so UI keeps its physical size. Lay out
-UI with containers/anchors (the HUD uses an HFlowContainer that wraps).
+## UI scale
+Everything 2D is laid out in **logical units** (a theme button is 67 units
+tall, no touch target is under 48). The `UiScale` autoload decides how many
+units the screen gets and sets `Window.content_scale_size` to a canvas of
+the window's own shape, so orientation needs no special case. Fonts are
+rasterised at the final size, so text stays sharp.
+
+**How the size is computed** - all numbers live in `core/ui_scale_rules.gd`
+(`UiScaleRules`, node-free, tested in `tests/test_ui_scale.gd`):
+1. Shorter window side in CSS pixels = real pixels / pixel ratio. On the web
+   the ratio and touch support come from the browser (inside an iframe: the
+   frame's own size); natively from `DisplayServer`. Re-read on every resize.
+2. `CURVE` maps that to logical units for the shorter side (piecewise
+   linear, so no jumps): phones 720, iPad mini 900, iPad Pro 12.9" 1100.
+3. Divided by the player's **Interface size** (`SIZE_FACTORS`, Settings; kept
+   in `GameSettings`), then clamped: a unit is never under
+   `MIN_CSS_PER_UNIT`, the shorter side never under `MIN_SHORT_UNITS`. Steps
+   that the clamps make equal are skipped by the Settings buttons.
+
+| Screen (CSS px) | Logical canvas | Button height (estimate) |
+|---|---|---|
+| Phone 390x844 | 720x1558 | 6.0 mm |
+| Small phone 667x375 | 1281x720 | 5.7 mm |
+| iPad mini 1133x744 | 1371x900 | 10.6 mm |
+| iPad Pro 12.9" 1366x1024 | 1467x1100 | 12.0 mm |
+| Desktop 1920x1080 | 2003x1127 | 16.3 mm |
+
+The debug panel's **Screen** tab shows all of this live, with a temporary
+extra scale slider.
+
+API: signal `changed`, `is_roomy()` (shorter side has 850+ units: tablets and
+desktops), `get_logical_size()`, `get_device_class()` (a label only; never
+branch layouts on it), `world_label_factor()` (for `Label3D` with
+`fixed_size`, which otherwise ignores the scale), `get_interface_size()` /
+`set_interface_size(index)`.
+
+**Writing an adaptive layout**
+- Never assume 1280x720. Read `get_viewport_rect().size`, use containers and
+  anchors, and lay out again on the viewport's `size_changed`.
+- Give every panel a widest size; only upright phones get full width.
+- Panels along the bottom go in a `BottomSheet`
+  (`add_panel(panel, max_width_callable)`): centred, safe-area aware.
+- Boards in mini-games grow with the free space. Use
+  `UiScaleRules.play_side_margin()` so columns stay near the board on
+  ultrawides, and keep the top-right corner free for the pause button.
+- Autowrapped labels and flow containers know their height one frame late:
+  measure after `await get_tree().process_frame`.
+- A scroll area that may overflow uses `SCROLL_MODE_RESERVE`, so the bar does
+  not cover buttons; keep Close outside it.
+
+**Check new screens at**: 844x390, 390x844, 667x375, 1366x1024, 1024x1366,
+1133x744, 1440x900, 1920x1080, 2560x1080, 960x540, and the first four at the
+smallest and largest Interface size. On a desktop, fake a device with
+`godot --path . --resolution 1366x1024 -- --ui-touch` (`--ui-dpr=2` treats
+the window's pixels as a 2x screen).
 
 ## Mini-game contract
 Each mini-game is a self-contained scene `minigames/<id>/<id>.tscn` whose root
@@ -840,7 +927,7 @@ documented `_example_entry`.
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
 | `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
 | `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
-| `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane offset, crossing manners (`crossing_stop_margin`, `crossing_patience_seconds`, `give_up_wait_seconds`), spacing, trip lengths, styles and colours; `walkways` (mid-block `crossing_reach_cells`, `crossing_cost`, `pass_offset`, `approach_distance`, `kerb_wait_max_seconds`). |
+| `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane offset, crossing manners (`crossing_stop_margin`, `crossing_patience_seconds`, `give_up_wait_seconds`), spacing, parking (`parked_share`, `max_parked`, `park_seconds`), styles (`parks`, `turns_round`, `pivot`) and colours; `walkways` (mid-block `crossing_reach_cells`, `crossing_cost`, `pass_offset`, `approach_distance`, `kerb_wait_max_seconds`, `max_parking_bays`). |
 | `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 
 ## City ↔ family contract
@@ -902,6 +989,9 @@ fields load as new-game defaults; a corrupt file is moved to
   Each test gets a fresh new game; saves go to a scratch file. Exits non-zero
   on failure or any script error.
 - `tools/benchmark_city.sh [WxH]` - prints a table of draw calls, primitives, objects, nodes, frame times (headless and xvfb software GL) and single-placement time for the city (fresh / small town / big city / end game presets, default and zoomed-out camera), main menu and home. Runner: `tools/benchmark/benchmark_runner.tscn -- <city|menu|home>:<preset> [default|far|near|ghost] [shot.png]`.
+- `tools/traffic_sweep.sh [steps] [seeds] [map]` - long headless traffic
+  simulations that report anything a car does that would look wrong (see
+  Ambient life). Exits non-zero if there was any.
 - `tools/screenshot.sh <res://scene.tscn> <out.png> [WxH] [frames]` - renders
   under xvfb with software GL. Reads your save, never writes it.
 
@@ -938,7 +1028,7 @@ per-scene soundscapes (`ambience.scene_soundscapes`, `ambience.soundscapes`).
 Beds (breeze, town hum that grows with city level, room tone) are played as
 overlapping passes with 1.5 s crossfades; one-shots (birds, clock) are
 scattered at random; in the city a car whoosh plays when cars come near the
-camera's focus (cars are read from the `ambient_life` group's
+camera's focus (moving cars only, read from the `ambient_life` group's
 `get_car_positions()`), rate-limited. Mini-games have no ambience.
 
 **Web** (`web_audio.gd`, `WebAudio`, static): a helper script in the Web

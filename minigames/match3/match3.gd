@@ -24,6 +24,10 @@ const SCREEN_MARGIN: int = 24
 ## does not cover the HUD.
 const PORTRAIT_TOP_MARGIN: int = 104
 
+## In landscape, room right of the board so the pause button never sits on
+## it (squarish screens like tablets let the board reach the corner).
+const LANDSCAPE_RIGHT_MARGIN: int = 104
+
 ## Gap between the HUD panel and the board.
 const LAYOUT_SPACING: int = 24
 
@@ -305,8 +309,8 @@ func _add_counter(parent: Control, caption_text: String) -> Label:
 func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
 	_layout.vertical = portrait
-	_margin.add_theme_constant_override("margin_left", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_right", SCREEN_MARGIN)
+	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
+	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN if portrait else LANDSCAPE_RIGHT_MARGIN))
 	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
 	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
 	_hud_panel.custom_minimum_size = Vector2(0.0, 0.0) if portrait else Vector2(LANDSCAPE_HUD_WIDTH, 0.0)

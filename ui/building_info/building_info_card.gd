@@ -21,9 +21,8 @@ signal visitor_pressed(member_id: String)
 ## Same layer as the build menu (they are never shown together).
 const CARD_LAYER: int = 11
 
-## Gap from the screen edges and the card's widest size.
-const SCREEN_MARGIN: int = 10
-const MAX_WIDTH: float = 700.0
+## Width of the card's text (long button rows may widen it a little).
+const WIDTH: float = 467.0
 
 ## Colour of the warning line.
 const WARNING_COLOUR: Color = Color(0.8, 0.35, 0.1)
@@ -44,17 +43,10 @@ var _visitors_row: HFlowContainer
 
 func _ready() -> void:
 	layer = CARD_LAYER
-	var root: MarginContainer = MarginContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	root.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
-	add_child(root)
+	var sheet: BottomSheet = BottomSheet.new()
+	add_child(sheet)
 	_panel = PanelContainer.new()
-	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_panel.custom_minimum_size.x = MAX_WIDTH / 1.5
-	root.add_child(_panel)
+	sheet.add_panel(_panel, func() -> float: return WIDTH)
 	var rows: VBoxContainer = VBoxContainer.new()
 	_panel.add_child(rows)
 	_title = Label.new()
@@ -148,6 +140,6 @@ func _set_line(label: Label, text: String) -> void:
 func _wrapping_label(parent: Control) -> Label:
 	var label: Label = Label.new()
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = MAX_WIDTH / 1.5
+	label.custom_minimum_size.x = WIDTH
 	parent.add_child(label)
 	return label

@@ -32,13 +32,11 @@ signal move_out_pressed
 ## Same layer as the building info card.
 const CARD_LAYER: int = 11
 
-## Gap from the screen edges; card width limits.
-const SCREEN_MARGIN: int = 10
+## Widest the card gets.
 const MAX_WIDTH: float = 1100.0
-const MIN_WIDTH: float = 560.0
 
 ## Need bars: size, and columns of (name, bar) pairs in landscape / portrait.
-const BAR_SIZE: Vector2 = Vector2(170, 26)
+const BAR_SIZE: Vector2 = Vector2(130, 26)
 const NEED_NAME_MIN_WIDTH: float = 120.0
 const LANDSCAPE_NEED_PAIRS: int = 3
 const PORTRAIT_NEED_PAIRS: int = 2
@@ -67,11 +65,16 @@ const AGE_BAR_HEIGHT: float = 10.0
 ## Gap between the care actions and Follow / Send to.
 const ACTION_GROUP_GAP: float = 16.0
 
-var _root: MarginContainer
+var _sheet: BottomSheet
 var _panel: PanelContainer
 var _details: VBoxContainer
 var _send_row: HBoxContainer
 var _send_label: Label
+var _header: HBoxContainer
+## Needs / Life buttons: in the header on wide screens, else a row of their own.
+var _tabs: HBoxContainer
+## Trait and current activity: side by side on wide screens, else stacked.
+var _about: BoxContainer
 var _title: Label
 var _swatch: Panel
 var _mood: Label
@@ -269,25 +272,23 @@ func get_covered_height() -> float:
 # --- Layout --------------------------------------------------------------------------
 
 func _build() -> void:
-	_root = MarginContainer.new()
-	_root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_root.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		_root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
-	add_child(_root)
+	_sheet = BottomSheet.new()
+	add_child(_sheet)
 	_panel = PanelContainer.new()
-	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_root.add_child(_panel)
+	_sheet.add_panel(_panel, func() -> float: return MAX_WIDTH)
 	var column: VBoxContainer = VBoxContainer.new()
 	_panel.add_child(column)
 	_details = VBoxContainer.new()
 	column.add_child(_details)
 	_build_header(_details)
-	_trait = _wrapping_label(_details)
-	_trait.theme_type_variation = &"Caption"
 	_build_life_line(_details)
-	_activity = _wrapping_label(_details)
+	_about = BoxContainer.new()
+	_details.add_child(_about)
+	_trait = _wrapping_label(_about)
+	_trait.theme_type_variation = &"Caption"
+	_trait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_activity = _wrapping_label(_about)
+	_activity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_tabs(_details)
 	_needs_box = VBoxContainer.new()
 	_details.add_child(_needs_box)
@@ -321,7 +322,8 @@ func _build_life_line(parent: Control) -> void:
 
 
 func _build_tabs(parent: Control) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
+	_tabs = HBoxContainer.new()
+	var row: HBoxContainer = _tabs
 	parent.add_child(row)
 	var group: ButtonGroup = ButtonGroup.new()
 	_needs_tab = Button.new()
@@ -377,7 +379,8 @@ func _show_tab(life: bool) -> void:
 
 
 func _build_header(parent: Control) -> void:
-	var header: HBoxContainer = HBoxContainer.new()
+	_header = HBoxContainer.new()
+	var header: HBoxContainer = _header
 	parent.add_child(header)
 	_swatch = Panel.new()
 	_swatch.custom_minimum_size = SWATCH_SIZE
@@ -389,6 +392,8 @@ func _build_header(parent: Control) -> void:
 	_title = Label.new()
 	_title.theme_type_variation = &"HeaderMedium"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Long names give way to the buttons at the largest interface sizes.
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(_title)
 	_mood = Label.new()
 	_mood.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -430,15 +435,23 @@ func _build_send_row(parent: Control) -> void:
 	_send_row.visible = false
 
 
-## Picks the card width and need-bar columns for the current screen shape.
+## Arranges the card for the current screen shape. Wide screens are short,
+## so there the tabs share the header row and the two text lines sit side by
+## side, leaving more of the map in view.
 func _fit_to_screen() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
-	var portrait: bool = screen.y > screen.x
-	_need_grid.columns = (PORTRAIT_NEED_PAIRS if portrait else LANDSCAPE_NEED_PAIRS) * 2
-	var width: float = clampf(screen.x - SCREEN_MARGIN * 2.0, MIN_WIDTH, MAX_WIDTH)
-	_panel.custom_minimum_size.x = width
-	_trait.custom_minimum_size.x = width * 0.8
-	_activity.custom_minimum_size.x = width * 0.8
+	var wide: bool = screen.x > screen.y
+	_need_grid.columns = (LANDSCAPE_NEED_PAIRS if wide else PORTRAIT_NEED_PAIRS) * 2
+	_about.vertical = not wide
+	var tabs_parent: Control = _header if wide else _details
+	if _tabs.get_parent() != tabs_parent:
+		_tabs.reparent(tabs_parent, false)
+		# In the header: just before Close. In the card: just above the tab pages.
+		tabs_parent.move_child(_tabs, _header.get_child_count() - 2 if wide else _needs_box.get_index())
+	var width: float = minf(_sheet.get_available_width(), MAX_WIDTH)
+	var text_width: float = width * (0.4 if wide else 0.8)
+	_trait.custom_minimum_size.x = text_width
+	_activity.custom_minimum_size.x = text_width
 	_life_lines.custom_minimum_size.x = width * 0.8
 	_send_label.custom_minimum_size.x = width * 0.6
 
