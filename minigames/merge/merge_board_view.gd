@@ -59,7 +59,7 @@ const SLOT_INSET_RATIO: float = 0.05
 
 ## Bench colours.
 const BENCH_COLOUR: Color = Color(0.72, 0.5, 0.3)
-const BENCH_EDGE_COLOUR: Color = Color(0.5, 0.33, 0.18)
+const BENCH_EDGE_COLOUR: Color = UiStyle.INK
 const SLOT_COLOUR: Color = Color(0.93, 0.84, 0.7)
 const SLOT_ALT_COLOUR: Color = Color(0.9, 0.8, 0.65)
 
@@ -72,12 +72,10 @@ const MOVE_TARGET_COLOUR: Color = Color(1.0, 1.0, 1.0, 0.5)
 const SELECTION_RING_WIDTH: float = 8.0
 
 ## Score popup and banner text.
-const POPUP_COLOUR: Color = Color(1.0, 1.0, 1.0)
-const POPUP_OUTLINE_COLOUR: Color = Color(0.35, 0.2, 0.1)
+const POPUP_COLOUR: Color = UiStyle.SURFACE
 const POPUP_FONT_SIZE: int = 40
-const POPUP_OUTLINE_SIZE: int = 10
 const BANNER_FONT_SIZE: int = 64
-const BANNER_COLOUR: Color = Color(1.0, 0.86, 0.3)
+const BANNER_COLOUR: Color = UiStyle.PRIMARY
 
 ## Draw order of a held item (above order cards and HUD).
 const DRAG_Z_INDEX: int = 100
@@ -317,7 +315,7 @@ func clear_hint() -> void:
 
 ## A "+points" label rising from [param layer_position] (board units).
 func show_popup(layer_position: Vector2, text: String) -> void:
-	var popup: Label = _make_outlined_label(text, POPUP_FONT_SIZE, POPUP_COLOUR)
+	var popup: Label = MinigameHud.outlined_label(text, POPUP_FONT_SIZE, POPUP_COLOUR)
 	popup.size = Vector2(CELL_SIZE * 2.0, POPUP_FONT_SIZE * 1.5)
 	popup.position = layer_position - popup.size / 2.0
 	_effects_layer.add_child(popup)
@@ -332,7 +330,7 @@ func show_banner(text: String) -> void:
 	if _board == null:
 		return
 	var board_size: Vector2 = _board_units_size()
-	var banner: Label = _make_outlined_label(text, BANNER_FONT_SIZE, BANNER_COLOUR)
+	var banner: Label = MinigameHud.outlined_label(text, BANNER_FONT_SIZE, BANNER_COLOUR)
 	banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	banner.size = Vector2(board_size.x, BANNER_FONT_SIZE * 3.0)
 	banner.position = Vector2(0.0, board_size.y / 2.0 - banner.size.y / 2.0)
@@ -559,16 +557,3 @@ func _spawn_burst(layer_position: Vector2, tier: int) -> void:
 	var burst: MergeEffect = MergeEffect.make_burst(MergeItemArt.colour_for_tier(tier), CELL_SIZE * ITEM_RADIUS_RATIO)
 	burst.position = layer_position
 	_effects_layer.add_child(burst)
-
-
-func _make_outlined_label(text: String, font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", colour)
-	label.add_theme_color_override("font_outline_color", POPUP_OUTLINE_COLOUR)
-	label.add_theme_constant_override("outline_size", POPUP_OUTLINE_SIZE)
-	return label

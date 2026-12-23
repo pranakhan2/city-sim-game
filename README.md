@@ -23,7 +23,7 @@ Milestone 2 (City builder): grid city with roads, 20 buildings over levels
 building info cards that launch hosted mini-games.
 Milestone 3 (Family): residents live in the city (originally a fixed
 family; now generational - see "Residents" below). Their five needs fall slowly while the city is open; they walk the
-roads to buildings that help, show a thought bubble ("Food?") when nothing
+roads to buildings that help, show a thought bubble (what they need) when nothing
 in town does, and earn city xp while the family is happy. Tap a member for
 their card (needs, Care with supplies, Follow, Send to...); the heart on the
 HUD shows family happiness and opens the family list.
@@ -86,22 +86,22 @@ scale" in `docs/ARCHITECTURE.md`.
 
 Controls in the city: drag to pan, pinch / mouse wheel / `+` `-` to zoom,
 two-finger twist / right-drag / `Q` `E` to rotate, `WASD` or arrows to pan.
-Tap a building for its info card. **Build** opens the catalogue: pick a
+Tap a building for its info card. **Build** (bottom right) opens the catalogue: pick a
 building, tap where it goes, then tap it again (or press Place). Drag from
 the road ghost to draw a line of road. `R` rotates, `Enter` places, `Esc`
-backs out. **Bulldoze** (in the catalogue) moves or removes buildings.
-Tap a resident for their card (Needs / Life tabs, People, Grow the
-family); tap a neighbour for theirs (Say hello, interactions, the next
+backs out. The bin (**Bulldoze**, in the catalogue) moves or removes buildings.
+Tap a resident for their card (needs, who they are close to, care, People,
+Grow the family); tap a neighbour for theirs (Say hello, interactions, the next
 romantic step). The heart on the HUD opens the household panel (People,
 Family tree, Grow the family). **Send to...** on a resident's card, then tap a building to
-send them there; **Follow** keeps the camera on them (drag the map to stop).
+send them there; the eye (**Follow**) keeps the camera on them (drag the map to stop).
 A building's card lists who is inside - tap a name for their card.
 **Games** lists every mini-game with Play / Go / Build.
 
 In the home: drag to pan, pinch / wheel to zoom. **Decorate** opens the
 furniture catalogue; tap a spot, then tap the item again (or press Buy).
 Tap a placed item to Move, Rotate or Sell it (half the cost back).
-**Back to city** returns.
+**City** returns.
 
 ## Debug mode
 A hidden playtest toolbox that works in every build, including the web
@@ -176,9 +176,9 @@ city/              City scene: grid rules, CityMap API, view, build tools, play 
   ambient/         Cosmetic cars and townsfolk (lanes, population scaling, traffic, crowd)
 family/            Residents: model, life stages, relationships, household rules, migration, characters, controller
 home/              Home interior: furniture grid and comfort rules, room view, decorating
-minigames/common/  MinigameBase, MinigameResult, results panel, pause menu
+minigames/common/  MinigameBase, MinigameResult, results panel, pause menu, shared HUD and star meter
 minigames/example/ "Tap Rush" - template showing how to build a mini-game
-ui/                Theme, HUD, splash, main menu, settings, build menu, Games list, home menus, info card, toast, widgets
+ui/                Style tokens, icons and theme, HUD, splash, main menu, settings, build menu, Games list, home menus, info card, toast, widgets
   onboarding/      First-time guide (Onboarding autoload, hint bubble, next-goal chip)
   debug/           Debug overlay: bug button, panel and its tabs, perf readout
 data/              Tunable JSON data: resources, levels, rewards, buildings, city, minigames, needs, family, home, furniture, onboarding, markers, ambient
@@ -187,9 +187,17 @@ tools/             run_tests.sh, screenshot.sh, build_theme.gd, build_boot_splas
 docs/              Design, architecture and balance notes
 ```
 
-## Changing the UI theme
-Edit the constants in `ui/theme/theme_builder.gd`, then regenerate:
+## Changing the UI style
+The look ("Paper Town") is defined by the tokens in `ui/style/ui_style.gd`:
+colours, text sizes, gaps, corners, outline and shadow. Change them there -
+every screen follows - then regenerate the editor's copy of the theme:
 `godot --headless --path . -s tools/build_theme.gd`.
+
+To use another display font (e.g. Lilita One or Baloo 2), put its .ttf in
+`ui/fonts/` and set `DISPLAY_FONT_PATH` in the same file to it; titles
+and big numbers then use it. `BODY_FONT_PATH` does the same for all other text.
+Icons are in `ui/style/ui_icons.gd`. See "UI style" in `docs/ARCHITECTURE.md`
+for the widget kit and the rules for new screens.
 
 ## Changing the logo or the game's name
 The logo is drawn in code (`ui/widgets/game_logo.gd`) and reads the title

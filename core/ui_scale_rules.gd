@@ -1,8 +1,8 @@
 ## How big the interface is on each kind of screen: the pure maths behind the
 ## [code]UiScale[/code] autoload (node-free, tested in tests/test_ui_scale.gd).
 ##
-## All UI is laid out in "logical units" (a theme button is about 67 units
-## tall, no touch target is under 48). The whole canvas is stretched so the
+## All UI is laid out in "logical units" (no touch target is under 48; design
+## sizes are written in points, see [UiStyle]). The whole canvas is stretched so the
 ## window's shorter side is a chosen number of units: more units = smaller,
 ## denser UI and more room for the game.
 ##
@@ -54,15 +54,12 @@ const MIN_STEP: float = 0.02
 
 ## Never draw a logical unit smaller than this many CSS pixels: the 48-unit
 ## minimum target then stays at least 24 CSS pixels (WCAG 2.2's minimum) and
-## an ordinary button about 34 (5.5 mm on a phone).
+## an ordinary button about 40 (6.6 mm on a phone).
 const MIN_CSS_PER_UNIT: float = 0.5
 
 ## Never leave fewer logical units than this on the shorter side, or the main
 ## screens stop fitting. Wins over [constant MIN_CSS_PER_UNIT].
 const MIN_SHORT_UNITS: float = 640.0
-
-## Height of an ordinary theme button (28 px text plus padding), in units.
-const BUTTON_UNITS: float = 67.0
 
 ## Physical size of one CSS pixel, for the debug panel's estimates only
 ## (phones about 155 per inch, tablets 132, laptops and monitors 100).
@@ -115,7 +112,7 @@ static func play_side_margin(screen: Vector2, margin: int) -> int:
 
 ## Estimated height in millimetres of an ordinary button.
 static func button_millimetres(css_short: float, size_factor: float, device: DeviceClass) -> float:
-	return BUTTON_UNITS * css_short / short_units(css_short, size_factor) * float(MM_PER_CSS_PIXEL[device])
+	return maxf(UiStyle.TOUCH_POINTS * UiStyle.density_for(css_short), UiStyle.MIN_TOUCH_UNITS) * css_short / short_units(css_short, size_factor) * float(MM_PER_CSS_PIXEL[device])
 
 
 ## The next Interface size step from [param current] in [param direction]

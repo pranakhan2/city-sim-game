@@ -11,22 +11,20 @@ extends CanvasLayer
 ## Same layer as the HUD; it never overlaps the HUD bar.
 const PANEL_LAYER: int = 10
 
-const SCREEN_MARGIN: int = 12
-
-## Row sizes.
-const NAME_MIN_WIDTH: float = 104.0
-const BAR_SIZE: Vector2 = Vector2(110, 16)
-const VALUE_MIN_WIDTH: float = 44.0
-const RATING_MIN_WIDTH: float = 78.0
-const DELTA_MIN_WIDTH: float = 48.0
-const ROW_FONT_SIZE: int = 20
-
-## Tighter padding than the default theme panel.
-const PANEL_PADDING: Vector2 = Vector2(16, 10)
+## Layout in points: column widths, bar width, padding and gaps.
+const NAME_MIN_WIDTH: float = 54.0
+const BAR_WIDTH: float = 74.0
+const VALUE_MIN_WIDTH: float = 22.0
+const RATING_MIN_WIDTH: float = 46.0
+const DELTA_MIN_WIDTH: float = 28.0
+const PANEL_PADDING: Vector2 = Vector2(12.0, 9.0)
+const COLUMN_GAP: float = 6.0
+const ROW_GAP: float = 3.0
+const HEADING_ICON: float = 20.0
 
 const TITLE_TEXT: String = "Home comfort"
-const GAIN_COLOUR: Color = Color(0.2, 0.55, 0.25)
-const LOSS_COLOUR: Color = Color(0.8, 0.3, 0.2)
+## Icon, name, bar, points, rating, change.
+const COLUMNS: int = 6
 
 var _root: MarginContainer
 var _grid: GridContainer
@@ -39,30 +37,22 @@ func _ready() -> void:
 	_root = MarginContainer.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	for side: String in ["left", "right", "top", "bottom"]:
-		_root.add_theme_constant_override("margin_" + side, SCREEN_MARGIN)
+	_root.add_theme_constant_override("margin_left", UiStyle.pxi(UiStyle.SCREEN_MARGIN))
+	_root.add_theme_constant_override("margin_bottom", UiStyle.pxi(UiStyle.SCREEN_MARGIN))
 	add_child(_root)
 	var panel: PanelContainer = PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var base_style: StyleBox = panel.get_theme_stylebox("panel")
-	if base_style is StyleBoxFlat:
-		var style: StyleBoxFlat = base_style.duplicate()
-		style.content_margin_left = PANEL_PADDING.x
-		style.content_margin_right = PANEL_PADDING.x
-		style.content_margin_top = PANEL_PADDING.y
-		style.content_margin_bottom = PANEL_PADDING.y
-		panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override(&"panel", ThemeBuilder.panel_box(PANEL_PADDING))
 	_root.add_child(panel)
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 4)
+	var column: VBoxContainer = UiKit.column(ROW_GAP)
 	panel.add_child(column)
-	var title: Label = Label.new()
-	title.text = TITLE_TEXT
-	column.add_child(title)
+	var heading: HBoxContainer = UiKit.row(COLUMN_GAP)
+	column.add_child(heading)
+	heading.add_child(UiIcons.create_rect("home", HEADING_ICON))
+	heading.add_child(UiKit.label(TITLE_TEXT, &"Strong"))
 	_grid = GridContainer.new()
-	_grid.columns = 5
-	_grid.add_theme_constant_override("h_separation", 8)
-	_grid.add_theme_constant_override("v_separation", 2)
+	_grid.columns = COLUMNS
+	_grid.add_theme_constant_override("h_separation", UiStyle.pxi(COLUMN_GAP))
+	_grid.add_theme_constant_override("v_separation", UiStyle.pxi(ROW_GAP))
 	column.add_child(_grid)
 	_ignore_mouse(_root)
 
@@ -74,24 +64,22 @@ func set_need_rows(needs: Array[Dictionary]) -> void:
 	_rows.clear()
 	for need: Dictionary in needs:
 		var need_id: String = String(need.get("id", ""))
-		_grid.add_child(_label(String(need.get("name", need_id)), NAME_MIN_WIDTH))
+		_grid.add_child(UiIcons.create_rect(need_id, UiStyle.ICON_SMALL))
+		_grid.add_child(_label(String(need.get("name", need_id)), &"Caption", NAME_MIN_WIDTH))
 		var bar: ProgressBar = ProgressBar.new()
-		bar.custom_minimum_size = BAR_SIZE
+		bar.custom_minimum_size = UiStyle.size(Vector2(BAR_WIDTH, UiStyle.BAR))
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bar.show_percentage = false
 		bar.max_value = 1.0
 		bar.step = 0.0
-		var base: StyleBox = bar.get_theme_stylebox("fill")
-		var fill: StyleBoxFlat = base.duplicate() if base is StyleBoxFlat else StyleBoxFlat.new()
-		fill.bg_color = need.get("colour", Color.GRAY)
-		bar.add_theme_stylebox_override("fill", fill)
+		bar.add_theme_stylebox_override("fill", ThemeBuilder.bar_box((need.get("colour", Color.GRAY) as Color).lightened(NeedMeter.FILL_LIGHTEN)))
 		_grid.add_child(bar)
-		var value: Label = _label("", VALUE_MIN_WIDTH)
+		var value: Label = _label("", &"SmallStrong", VALUE_MIN_WIDTH)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_grid.add_child(value)
-		var rating: Label = _label("", RATING_MIN_WIDTH)
+		var rating: Label = _label("", &"Caption", RATING_MIN_WIDTH)
 		_grid.add_child(rating)
-		var delta: Label = _label("", DELTA_MIN_WIDTH)
+		var delta: Label = _label("", &"SmallStrong", DELTA_MIN_WIDTH)
 		_grid.add_child(delta)
 		_rows[need_id] = {"bar": bar, "value": value, "rating": rating, "delta": delta}
 	_ignore_mouse(_grid)
@@ -110,7 +98,7 @@ func show_comfort(ratings: Dictionary, delta: Dictionary) -> void:
 		var change: int = int(delta.get(need_id, 0))
 		var delta_label: Label = row["delta"]
 		delta_label.text = "%+d" % change if change != 0 else ""
-		delta_label.add_theme_color_override("font_color", GAIN_COLOUR if change > 0 else LOSS_COLOUR)
+		delta_label.add_theme_color_override("font_color", UiStyle.GAIN_TEXT if change > 0 else UiStyle.NEGATIVE)
 
 
 ## The screen rectangle the panel covers (pixels).
@@ -120,7 +108,7 @@ func get_covered_rect() -> Rect2:
 
 ## Places the panel's top edge at [param y] pixels (under the HUD).
 func set_top(y: float) -> void:
-	_root.position = Vector2(0.0, maxf(0.0, y - SCREEN_MARGIN))
+	_root.position = Vector2(0.0, y)
 
 
 ## The summary is information only: taps go through it to the room.
@@ -131,10 +119,7 @@ func _ignore_mouse(control: Control) -> void:
 			_ignore_mouse(child)
 
 
-func _label(text: String, min_width: float) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.custom_minimum_size.x = min_width
-	label.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+func _label(text: String, variation: StringName, min_width: float) -> Label:
+	var label: Label = UiKit.label(text, variation)
+	label.custom_minimum_size.x = UiStyle.px(min_width)
 	return label

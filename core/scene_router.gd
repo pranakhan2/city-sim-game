@@ -57,6 +57,7 @@ func go_to_scene(scene_path: String) -> void:
 	_fade_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	await _fade_to(1.0)
 	get_tree().paused = false
+	UiScale.apply_density()
 	var error: Error = get_tree().change_scene_to_file(scene_path)
 	if error != OK:
 		push_error("SceneRouter: could not open %s (%s)" % [scene_path, error_string(error)])
@@ -65,6 +66,14 @@ func go_to_scene(scene_path: String) -> void:
 	await _fade_to(0.0)
 	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_is_transitioning = false
+
+
+## Builds the current menu, city or home again (its sizes no longer suit the
+## window). Does nothing in a mini-game, whose round must not be lost.
+func reopen_current_scene() -> void:
+	var current_scene: Node = get_tree().current_scene
+	if current_scene != null and current_scene.scene_file_path in [MAIN_MENU_SCENE, CITY_SCENE, HOME_SCENE]:
+		go_to_scene(current_scene.scene_file_path)
 
 
 ## Opens the main menu.
@@ -89,7 +98,7 @@ func go_to_city() -> void:
 
 ## Opens the home interior. [param context] is handed to it as
 ## [member scene_context] (the home reads "present_member_ids").
-## Its "Back to city" button returns with [method go_to_city].
+## Its "City" button returns with [method go_to_city].
 func go_to_home(context: Dictionary = {}) -> void:
 	if _is_transitioning:
 		return

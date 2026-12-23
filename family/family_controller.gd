@@ -55,14 +55,11 @@ const CONTEXT_REFRESH_SECONDS: float = 2.0
 const MIN_PICK_RADIUS_PIXELS: float = 40.0
 const PICK_RADIUS_HEIGHT_RATIO: float = 0.8
 
-## Name-tag colours by how close the household is to a neighbour.
-const TAG_ACQUAINTANCE_COLOUR: Color = Color(0.25, 0.4, 0.62)
-## Standing neighbours closer than this (world units) stack their name
-## tags: about a cell, so people at two places side by side don't print
-## their names over each other either.
-const TAG_STACK_RADIUS: float = 2.5
-const TAG_FRIEND_COLOUR: Color = Color(0.16, 0.52, 0.32)
-const TAG_ROMANCE_COLOUR: Color = Color(0.8, 0.27, 0.43)
+## Paper tints of name tags by how close the household is to a neighbour
+## (plain paper for acquaintances).
+const TAG_ACQUAINTANCE_COLOUR: Color = Color.TRANSPARENT
+const TAG_FRIEND_COLOUR: Color = UiStyle.POSITIVE
+const TAG_ROMANCE_COLOUR: Color = UiStyle.HEART
 
 ## Sound ids (data/audio.json) for the household's moments.
 const SFX_MET: String = "member_selected"
@@ -181,7 +178,6 @@ func _process(delta: float) -> void:
 		_check_shared_time(_social_timer)
 		_social_timer = 0.0
 	_follow_camera()
-	_stack_name_tags()
 	_flush_timer += delta
 	if _flush_timer >= FLUSH_INTERVAL_SECONDS:
 		_save()
@@ -236,7 +232,7 @@ func open_member_card(resident_id: String) -> void:
 		return
 	_close_all_except(_card)
 	_card_member_id = resident_id
-	_card.show_member(_presenter.member_title(member), _presenter.member_trait(member), member.colour)
+	_card.show_member(_presenter.member_title(member), _presenter.member_trait(member), _presenter.portrait(member))
 	AudioManager.play("member_selected")
 	_card.set_following(_follow_id == resident_id)
 	_card.set_actions_enabled(not _build_mode)
@@ -316,18 +312,18 @@ func get_visitor_names(building: Dictionary) -> PackedStringArray:
 
 
 ## People at [param building]: residents inside, then neighbours standing
-## at its door - [code][{"id", "name", "colour"}][/code] (the info card
+## at its door - [code][{"id", "name", "portrait"}][/code] (the info card
 ## makes each a button that opens their card).
 func get_visitors(building: Dictionary) -> Array[Dictionary]:
 	var visitors: Array[Dictionary] = []
 	for member: Resident in _life.household.members:
 		var actor: MemberActor = _actors.get(member.id)
 		if actor != null and _same_building(actor.get_visited_building(), building):
-			visitors.append({"id": member.id, "name": member.first_name, "colour": member.colour})
+			visitors.append({"id": member.id, "name": member.first_name, "portrait": _presenter.portrait(member)})
 	for neighbour_id: Variant in _neighbour_actors:
 		var neighbour_actor: NeighbourActor = _neighbour_actors[neighbour_id]
 		if _same_building(neighbour_actor.get_current_place(), building):
-			visitors.append({"id": String(neighbour_id), "name": NEIGHBOUR_LABEL % neighbour_actor.person.first_name, "colour": neighbour_actor.person.colour})
+			visitors.append({"id": String(neighbour_id), "name": NEIGHBOUR_LABEL % neighbour_actor.person.first_name, "portrait": _presenter.portrait(neighbour_actor.person)})
 	return visitors
 
 
@@ -744,7 +740,7 @@ func _handle_events(events: Array) -> void:
 func _show_moment(event: Dictionary, place: String = "", keepsake: bool = false) -> void:
 	var moment: Dictionary = _presenter.moment_for(event, place, keepsake)
 	if not moment.is_empty():
-		_moments.show_moment(String(moment["kind"]), String(moment["title"]), String(moment["text"]), String(moment["button"]), moment["colours"])
+		_moments.show_moment(String(moment["kind"]), String(moment["title"]), String(moment["text"]), String(moment["button"]), moment["portraits"])
 
 
 ## A gentle farewell: the character fades, a keepsake goes into the home
@@ -991,6 +987,7 @@ func _refresh_card() -> void:
 	_card.update_status(_logic.member_mood(member.needs), actor.get_activity_text(), member.needs, _logic.seek_threshold)
 	_card.set_life(_presenter.life_line(member), member.stage_progress)
 	var grown_up: bool = _life.stages.is_adult_stage(member.stage)
+	_card.set_relationships(_presenter.relationship_rows(member))
 	_card.set_life_details(_presenter.life_details(member), grown_up, _can_move_out(member.id), grown_up)
 
 
@@ -1040,28 +1037,6 @@ func _refresh_name_tags() -> void:
 			best = maxi(best, _life.relationships.get_stage_index(_life.household.get_stage(adult.id, String(neighbour_id))))
 		var colour: Color = TAG_ROMANCE_COLOUR if best >= romance_index else (TAG_FRIEND_COLOUR if best >= friend_index else TAG_ACQUAINTANCE_COLOUR)
 		(_neighbour_actors[neighbour_id] as NeighbourActor).set_tag(best > 0, colour)
-
-
-## Neighbours standing close together (at one place, or at places side
-## by side) get stacked name tags - one line each, in a fixed order - so
-## three or more never print over each other; everyone else wears theirs
-## just above the head.
-func _stack_name_tags() -> void:
-	var standing: Array[NeighbourActor] = []
-	var ids: Array = _neighbour_actors.keys()
-	ids.sort()
-	for neighbour_id: Variant in ids:
-		var actor: NeighbourActor = _neighbour_actors[neighbour_id]
-		if actor.get_current_place().is_empty():
-			actor.set_tag_stack(0)
-		else:
-			standing.append(actor)
-	for index: int in standing.size():
-		var level: int = 0
-		for earlier: int in index:
-			if standing[earlier].global_position.distance_to(standing[index].global_position) < TAG_STACK_RADIUS:
-				level += 1
-		standing[index].set_tag_stack(level)
 
 
 ## "at the Corner Café" for a neighbour (or what a housemate is doing).

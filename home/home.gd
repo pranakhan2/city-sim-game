@@ -3,7 +3,7 @@
 ## restoring the family's needs.
 ##
 ## Opened from the family house's info card in the city
-## ([method SceneRouter.go_to_home]); "Back to city" returns with
+## ([method SceneRouter.go_to_home]); "City" returns with
 ## [method SceneRouter.go_to_city]. City state and the family's needs are
 ## saved before leaving the city and are only read here (plus care
 ## actions, which write the family back through GameState), so the round
@@ -44,22 +44,13 @@ const LANDSCAPE_SUMMARY_SHIFT: float = 0.5
 const PAN_MARGIN_CELLS: float = 1.0
 
 ## Button labels.
-const BACK_TEXT: String = "Back to city"
+const BACK_TEXT: String = "City"
 const DECORATE_TEXT: String = "Decorate"
 
-## The Decorate button floats at the bottom right (thumb reach on phones,
-## and the HUD row stays short enough for portrait): gap from the edges,
-## size, and its layer (with the HUD).
-const DECORATE_BUTTON_MARGIN: int = 16
-const DECORATE_BUTTON_SIZE: Vector2 = Vector2(220, 80)
-const DECORATE_BUTTON_LAYER: int = 10
-
-## Gap between the onboarding hint and toasts below it.
+## Gap between the onboarding hint and toasts below it (points).
 const TOAST_GAP: float = 8.0
 
 ## Member card texts.
-const CARD_TITLE: String = "%s %s"
-const CARD_TRAIT: String = "%s: %s"
 const ACTIVITY_NEAR: String = "Relaxing by the %s at home"
 const ACTIVITY_HOME: String = "Pottering about at home"
 const CARE_OK: String = "%s enjoyed a %s"
@@ -85,7 +76,6 @@ var _comfort_panel: ComfortPanel
 var _card: MemberCard
 var _toast: Toast
 var _hint: OnboardingHint
-var _decorate_button: Button
 
 ## The household (care and ageing write it back), and who is at home.
 var _life: HouseholdLife
@@ -121,8 +111,8 @@ func _ready() -> void:
 	_configure_camera()
 	_camera_rig.tapped.connect(_on_world_tapped)
 	EventBus.game_loaded.connect(_on_game_loaded)
-	_hud.add_action_button(BACK_TEXT, _on_back_pressed)
-	_decorate_button = _create_decorate_button()
+	_hud.add_action_button(BACK_TEXT, "city", _on_back_pressed, &"")
+	_hud.add_action_button(DECORATE_TEXT, "sofa", _on_decorate_pressed)
 	_place_members()
 	_refresh_comfort()
 	if _present_ids.is_empty() and not _members.is_empty():
@@ -224,28 +214,6 @@ func _on_world_tapped(screen_position: Vector2) -> void:
 	_decorator.select_at(screen_position)
 
 
-func _create_decorate_button() -> Button:
-	var layer: CanvasLayer = CanvasLayer.new()
-	layer.layer = DECORATE_BUTTON_LAYER
-	add_child(layer)
-	var corner: MarginContainer = MarginContainer.new()
-	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var insets: Dictionary = SafeArea.get_insets(get_viewport())
-	corner.add_theme_constant_override("margin_right", DECORATE_BUTTON_MARGIN + roundi(float(insets["right"])))
-	corner.add_theme_constant_override("margin_bottom", DECORATE_BUTTON_MARGIN + roundi(float(insets["bottom"])))
-	layer.add_child(corner)
-	var button: Button = Button.new()
-	button.text = DECORATE_TEXT
-	button.custom_minimum_size = DECORATE_BUTTON_SIZE
-	button.theme_type_variation = &"AccentButton"
-	button.pressed.connect(_on_decorate_pressed)
-	corner.add_child(button)
-	return button
-
-
 func _on_decorate_pressed() -> void:
 	_card.close()
 	_decorator.open_catalogue()
@@ -337,10 +305,8 @@ func _open_member_card(member_id: String) -> void:
 	if member == null:
 		return
 	_card_member_id = member_id
-	_card.show_member(
-		CARD_TITLE % [member.first_name, member.surname],
-		CARD_TRAIT % [member.trait_name, member.trait_description],
-		member.colour)
+	var presenter: HouseholdPresenter = HouseholdPresenter.new(_life, _logic)
+	_card.show_member(presenter.member_title(member), presenter.member_trait(member), presenter.portrait(member))
 	_card.set_city_actions_visible(false)
 	_refresh_card()
 
@@ -351,6 +317,7 @@ func _refresh_card() -> void:
 		return
 	var presenter: HouseholdPresenter = HouseholdPresenter.new(_life, _logic)
 	_card.set_life(presenter.life_line(member), member.stage_progress)
+	_card.set_relationships(presenter.relationship_rows(member))
 	_card.set_life_details(presenter.life_details(member), false, false, false)
 	var spot: Dictionary = _member_spots.get(member.id, {})
 	var activity: String = ACTIVITY_HOME
@@ -417,11 +384,11 @@ func _process(delta: float) -> void:
 	_age_household(delta)
 	_comfort_panel.set_top(_hud.get_bottom_edge())
 	_frame_room_beside_panels()
-	_toast.set_area(_camera_rig.top_inset + TOAST_GAP, _hint.get_right_edge())
+	_toast.set_area(_camera_rig.top_inset + UiStyle.px(TOAST_GAP), _hint.get_right_edge())
 	var inset: float = maxf(_menu.get_covered_height(), _card.get_covered_height())
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
-	# The floating Decorate button gives way to any bottom panel.
-	_decorate_button.visible = inset <= 0.0 and not _decorator.is_active()
+	# The dock (City, Decorate) gives way to any bottom panel.
+	_hud.set_dock_visible(inset <= 0.0 and not _decorator.is_active())
 	var subject: String = ""
 	var point: Vector3 = Vector3.INF
 	if _decorator.is_active():

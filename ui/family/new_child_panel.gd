@@ -4,7 +4,7 @@
 ##
 ## Two steps: choose the way (each shows what it still needs, e.g. "Beds
 ## sleep 2 - needs 3"), then name the child: pick she / he / they, and a
-## name - a random suggestion fills the text box (Shuffle for another),
+## name - a random suggestion fills the text box (the dice button rolls another),
 ## and the player may type their own. On phones and the web the text box
 ## brings up the on-screen keyboard; nothing has to be typed, the
 ## suggestion is always valid, and an empty box falls back to it.
@@ -22,25 +22,22 @@ signal closed
 ## Above the cards and guide, below moments.
 const PANEL_LAYER: int = 13
 
-const DIM_COLOUR: Color = Color(0, 0, 0, 0.35)
-const COLUMN_WIDTH: float = 560.0
-const SCREEN_MARGIN: float = 24.0
+## Width of the content (points).
+const WIDTH: float = 360.0
 ## Longest name the text box accepts.
 const NAME_MAX_LENGTH: int = 16
-const MISSING_COLOUR: Color = Color(0.72, 0.38, 0.12)
 
 const CHOOSE_HEADING: String = "How will your family grow?"
 const NAME_HEADING: String = "Choose a name"
 const PRONOUN_CAPTION: String = "They'll go by:"
 const NAME_CAPTION: String = "Name:"
-const SHUFFLE_TEXT: String = "Shuffle"
+const SHUFFLE_TEXT: String = "Another name"
 const WELCOME_TEXT: String = "Welcome %s home"
 const BACK_TEXT: String = "Back"
 const CLOSE_TEXT: String = "Not now"
 const COST_CAPTION: String = "First months of care:"
-const MISSING_PREFIX: String = "- "
 
-var _title: Label
+var _dialog: PaperDialog
 var _subtitle: Label
 var _choose_box: VBoxContainer
 var _name_box: VBoxContainer
@@ -49,8 +46,6 @@ var _pronoun_row: HFlowContainer
 var _name_edit: LineEdit
 var _welcome_button: Button
 var _cost_row: CostRow
-var _scroll: ScrollContainer
-var _column: VBoxContainer
 
 var _route: String = ""
 var _gender: String = ""
@@ -73,7 +68,7 @@ func _ready() -> void:
 ## "suggest": Callable(gender: String) -> String (a random name)
 ## [/codeblock]
 func open(data: Dictionary) -> void:
-	_title.text = String(data.get("title", ""))
+	_dialog.set_title(String(data.get("title", "")))
 	_subtitle.text = String(data.get("subtitle", ""))
 	_suggest = data.get("suggest", Callable())
 	_genders.clear()
@@ -84,7 +79,6 @@ func open(data: Dictionary) -> void:
 	_show_choose()
 	show()
 	AudioManager.play("panel_open")
-	_fit.call_deferred()
 
 
 ## Closes the panel and emits [signal closed].
@@ -110,23 +104,22 @@ func press_welcome() -> void:
 
 
 func _fill_routes(routes: Array) -> void:
-	for child: Node in _routes_box.get_children():
-		_routes_box.remove_child(child)
-		child.queue_free()
+	UiKit.clear(_routes_box)
 	for entry: Variant in routes:
 		var route: Dictionary = entry
-		var button: Button = Button.new()
-		button.text = String(route.get("title", ""))
-		button.disabled = not bool(route.get("ok", false))
-		button.theme_type_variation = &"AccentButton" if bool(route.get("ok", false)) else &""
+		var is_open: bool = bool(route.get("ok", false))
+		var inset: PanelContainer = PanelContainer.new()
+		inset.theme_type_variation = &"InsetPanel"
+		_routes_box.add_child(inset)
+		var column: VBoxContainer = UiKit.column()
+		inset.add_child(column)
+		column.add_child(UiKit.paragraph(String(route.get("description", "")), &"Caption"))
+		for line: String in route.get("missing", PackedStringArray()):
+			column.add_child(UiKit.missing_line(line))
+		var button: Button = UiKit.button(String(route.get("title", "")), &"AccentButton" if is_open else &"")
+		button.disabled = not is_open
 		button.pressed.connect(_on_route_chosen.bind(String(route.get("id", ""))))
-		_routes_box.add_child(button)
-		_routes_box.add_child(_wrapping(String(route.get("description", "")), &"Caption"))
-		var missing: PackedStringArray = route.get("missing", PackedStringArray())
-		if not missing.is_empty():
-			var lines: Label = _wrapping("\n".join(Array(missing).map(func(line: String) -> String: return MISSING_PREFIX + line)), &"Caption")
-			lines.add_theme_color_override("font_color", MISSING_COLOUR)
-			_routes_box.add_child(lines)
+		column.add_child(button)
 
 
 func _show_choose() -> void:
@@ -141,20 +134,13 @@ func _on_route_chosen(route: String) -> void:
 	_fill_pronouns()
 	_pick_gender(_genders[randi() % _genders.size()].get("id", "") if not _genders.is_empty() else "")
 	_welcome_button.disabled = false
-	_fit.call_deferred()
 
 
 func _fill_pronouns() -> void:
-	for child: Node in _pronoun_row.get_children():
-		_pronoun_row.remove_child(child)
-		child.queue_free()
-	var caption: Label = Label.new()
-	caption.text = PRONOUN_CAPTION
-	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pronoun_row.add_child(caption)
+	UiKit.clear(_pronoun_row)
 	var group: ButtonGroup = ButtonGroup.new()
 	for entry: Dictionary in _genders:
-		var button: Button = Button.new()
+		var button: Button = UiKit.button("", &"TabButton")
 		button.toggle_mode = true
 		button.button_group = group
 		button.text = String(entry.get("label", ""))
@@ -201,113 +187,63 @@ func _on_welcome_pressed() -> void:
 
 
 func _build() -> void:
-	var dim: ColorRect = ColorRect.new()
-	dim.color = DIM_COLOUR
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var centre: CenterContainer = CenterContainer.new()
-	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(centre)
-	var panel: PanelContainer = PanelContainer.new()
-	centre.add_child(panel)
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(_scroll)
-	get_viewport().size_changed.connect(_fit)
-	_column = VBoxContainer.new()
-	_column.add_theme_constant_override("separation", 10)
-	_scroll.add_child(_column)
-	_title = _wrapping("", &"HeaderMedium")
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_column.add_child(_title)
-	_subtitle = _wrapping("", &"Caption")
-	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_column.add_child(_subtitle)
-	var cost_line: HBoxContainer = HBoxContainer.new()
-	cost_line.alignment = BoxContainer.ALIGNMENT_CENTER
-	var cost_caption: Label = Label.new()
-	cost_caption.text = COST_CAPTION
-	cost_line.add_child(cost_caption)
+	_dialog = PaperDialog.new("", WIDTH)
+	add_child(_dialog)
+	var column: VBoxContainer = _dialog.body
+	_subtitle = UiKit.centred("", &"Strong")
+	column.add_child(_subtitle)
+	var cost_line: HFlowContainer = HFlowContainer.new()
+	cost_line.alignment = FlowContainer.ALIGNMENT_CENTER
+	cost_line.add_child(UiKit.label(COST_CAPTION, &"Caption"))
 	_cost_row = CostRow.new()
 	cost_line.add_child(_cost_row)
-	_column.add_child(cost_line)
-	_build_choose_step()
-	_build_name_step()
+	column.add_child(cost_line)
+	_build_choose_step(column)
+	_build_name_step(column)
 
 
-func _build_choose_step() -> void:
-	_choose_box = VBoxContainer.new()
-	_column.add_child(_choose_box)
-	_choose_box.add_child(_wrapping(CHOOSE_HEADING, &""))
-	_routes_box = VBoxContainer.new()
+func _build_choose_step(parent: Control) -> void:
+	_choose_box = UiKit.column()
+	parent.add_child(_choose_box)
+	_choose_box.add_child(UiKit.section(CHOOSE_HEADING))
+	_routes_box = UiKit.column()
 	_choose_box.add_child(_routes_box)
-	var close_button: Button = Button.new()
-	close_button.text = CLOSE_TEXT
-	close_button.theme_type_variation = &"SecondaryButton"
+	var close_button: Button = UiKit.button(CLOSE_TEXT)
+	close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close_button.pressed.connect(close)
 	_choose_box.add_child(close_button)
 
 
-func _build_name_step() -> void:
-	_name_box = VBoxContainer.new()
-	_column.add_child(_name_box)
-	_name_box.add_child(_wrapping(NAME_HEADING, &""))
+func _build_name_step(parent: Control) -> void:
+	_name_box = UiKit.column()
+	parent.add_child(_name_box)
+	_name_box.add_child(UiKit.section(NAME_HEADING))
+	_name_box.add_child(UiKit.label(PRONOUN_CAPTION, &"Caption"))
 	# Wraps on narrow phones instead of widening the panel off screen.
 	_pronoun_row = HFlowContainer.new()
 	_name_box.add_child(_pronoun_row)
-	var name_row: HBoxContainer = HBoxContainer.new()
+	var name_row: HBoxContainer = UiKit.row()
 	_name_box.add_child(name_row)
-	var caption: Label = Label.new()
-	caption.text = NAME_CAPTION
-	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	name_row.add_child(caption)
+	name_row.add_child(UiKit.label(NAME_CAPTION, &"Caption"))
 	_name_edit = LineEdit.new()
 	_name_edit.max_length = NAME_MAX_LENGTH
 	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.select_all_on_focus = true
 	_name_edit.virtual_keyboard_enabled = true
 	_name_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
-	_name_edit.custom_minimum_size.y = 56.0
+	_name_edit.custom_minimum_size.y = UiStyle.touch()
 	_name_edit.text_changed.connect(func(_text: String) -> void: _refresh_welcome_text())
 	_name_edit.text_submitted.connect(func(_text: String) -> void: _on_welcome_pressed())
 	name_row.add_child(_name_edit)
-	var shuffle: Button = Button.new()
-	shuffle.text = SHUFFLE_TEXT
+	var shuffle: Button = UiKit.icon_button("dice", SHUFFLE_TEXT, &"Button")
 	shuffle.pressed.connect(_shuffle_name)
 	name_row.add_child(shuffle)
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	var buttons: HFlowContainer = HFlowContainer.new()
+	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	_name_box.add_child(buttons)
-	var back: Button = Button.new()
-	back.text = BACK_TEXT
-	back.theme_type_variation = &"SecondaryButton"
+	var back: Button = UiKit.button(BACK_TEXT)
 	back.pressed.connect(_show_choose)
 	buttons.add_child(back)
-	_welcome_button = Button.new()
-	_welcome_button.theme_type_variation = &"AccentButton"
+	_welcome_button = UiKit.button("", &"AccentButton")
 	_welcome_button.pressed.connect(_on_welcome_pressed)
 	buttons.add_child(_welcome_button)
-
-
-func _fit() -> void:
-	var screen: Vector2 = get_viewport().get_visible_rect().size
-	var width: float = minf(COLUMN_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
-	_column.custom_minimum_size.x = width
-	# Let the column re-measure after a step was hidden / shown, so the
-	# panel shrinks to the step on screen instead of keeping the taller one.
-	_scroll.custom_minimum_size = Vector2(width, 0.0)
-	await get_tree().process_frame
-	var wanted: float = _column.get_combined_minimum_size().y
-	var available: float = screen.y - SCREEN_MARGIN * 4.0
-	_scroll.custom_minimum_size = Vector2(width, minf(wanted, available))
-	# Keep the scroll bar beside the buttons instead of on top of them.
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE if wanted > available else ScrollContainer.SCROLL_MODE_AUTO
-
-
-func _wrapping(text: String, variation: StringName) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if variation != &"":
-		label.theme_type_variation = variation
-	return label

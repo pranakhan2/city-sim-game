@@ -30,21 +30,10 @@ signal sell_pressed
 ## Same layer as the city's build menu (above the HUD, below toasts).
 const MENU_LAYER: int = 11
 
-## Catalogue card size (touch friendly) and inner padding.
-const CARD_SIZE: Vector2 = Vector2(196, 150)
-const CARD_PADDING: int = 8
-const CARD_NAME_FONT_SIZE: int = 22
-const CARD_BOOST_FONT_SIZE: int = 18
-const CARD_ROW_HEIGHT: float = 168.0
-
-## Narrowest the text column of a bar may get before the buttons wrap below.
-const BAR_TEXT_MIN_WIDTH: float = 300.0
-
-## Text colours: locked level, comfort gains and losses.
-const LOCK_TEXT_COLOUR: Color = Color(0.4, 0.4, 0.45)
-const GAIN_COLOUR: Color = Color(0.2, 0.55, 0.25)
-const LOSS_COLOUR: Color = Color(0.8, 0.3, 0.2)
-const BOOST_COLOUR: Color = Color(0.3, 0.42, 0.55)
+## Furniture category id -> tab icon.
+const CATEGORY_ICONS: Dictionary = {
+	"seating": "sofa", "beds": "bed", "kitchen": "kitchen", "fun": "games", "decor": "lamp", "plants": "plant",
+}
 
 ## Labels.
 const CLOSE_TEXT: String = "Close"
@@ -55,7 +44,6 @@ const PLACE_MOVE_TEXT: String = "Place"
 const MOVE_TEXT: String = "Move"
 const SELL_TEXT: String = "Sell"
 const DONE_TEXT: String = "Done"
-const LEVEL_TEXT: String = "Level %d"
 const BOOST_ENTRY: String = "%s +%d"
 const DELTA_ENTRY: String = "%s %+d"
 const NO_CHANGE_TEXT: String = "Home comfort won't change (already at the cap)."
@@ -63,40 +51,24 @@ const DELTA_PREFIX: String = "Home: "
 
 ## Need id -> display name (from data/needs.json).
 var _need_names: Dictionary = {}
-var _current_category: String = ""
 
 var _sheet: BottomSheet
-var _catalogue: PanelContainer
-var _tab_header: HFlowContainer
-var _tab_group: ButtonGroup = ButtonGroup.new()
-var _tab_buttons: Dictionary = {}
-var _cards_row: HBoxContainer
-var _cards_scroll: ScrollContainer
-
-var _placement_bar: PanelContainer
-var _placement_title: Label
-var _placement_cost: CostRow
-var _placement_delta: Label
-var _placement_hint: Label
+var _catalogue: Catalogue
+var _placement_bar: ActionBar
 var _confirm_button: Button
-
-var _selection_bar: PanelContainer
-var _selection_title: Label
-var _selection_refund: CostRow
-var _selection_delta: Label
-var _selection_hint: Label
+var _selection_bar: ActionBar
 
 
 func _ready() -> void:
 	layer = MENU_LAYER
 	_sheet = BottomSheet.new()
 	add_child(_sheet)
-	_catalogue = _build_catalogue()
+	_catalogue = Catalogue.new(Catalogue.TALL_CARD_SIZE.y)
 	_placement_bar = _build_placement_bar()
 	_selection_bar = _build_selection_bar()
-	_sheet.add_panel(_catalogue, _get_catalogue_width)
+	_sheet.add_panel(_catalogue, _catalogue.get_wanted_width)
 	for bar: Control in [_placement_bar, _selection_bar]:
-		_sheet.add_panel(bar, func() -> float: return BottomSheet.BAR_MAX_WIDTH)
+		_sheet.add_panel(bar, BottomSheet.bar_width)
 	hide_all()
 	EventBus.resources_changed.connect(_on_progress_changed.unbind(1))
 	EventBus.city_level_changed.connect(_on_progress_changed.unbind(1))
@@ -105,7 +77,11 @@ func _ready() -> void:
 ## Gives the menu the need names for "Energy +20" texts and builds the tabs.
 func setup(need_names: Dictionary) -> void:
 	_need_names = need_names
-	_build_tabs()
+	var most_cards: int = 1
+	for category: Dictionary in HomeStore.get_categories():
+		most_cards = maxi(most_cards, HomeStore.get_catalogue(String(category.get("id", ""))).size())
+	_catalogue.setup(HomeStore.get_categories(), CATEGORY_ICONS, _create_cards, most_cards)
+	_catalogue.add_tool("close", CLOSE_TEXT, close_requested.emit)
 	_sheet.refit()
 
 
@@ -137,23 +113,18 @@ func get_covered_height() -> float:
 func show_catalogue() -> void:
 	if not _catalogue.visible: AudioManager.play("panel_open")
 	hide_all()
-	var categories: Array[Dictionary] = HomeStore.get_categories()
-	if _current_category.is_empty() and not categories.is_empty():
-		_select_category(String(categories[0].get("id", "")))
-	else:
-		_refresh_cards()
-	_catalogue.show()
+	_catalogue.open()
 
 
 ## Shows the placement bar. [param delta] is the comfort change (need ->
 ## points) placing it would make; [param moving] means no cost (a move).
 func show_placement(title: String, cost: Dictionary, delta: Dictionary, hint: String, can_confirm: bool, moving: bool) -> void:
 	hide_all()
-	_placement_title.text = title
-	_placement_cost.visible = not moving
-	_placement_cost.set_amounts(cost, true)
-	_set_delta_label(_placement_delta, delta, not moving)
-	_placement_hint.text = hint
+	_placement_bar.title.text = title
+	_placement_bar.amounts.visible = not moving
+	_placement_bar.amounts.set_amounts(cost, true)
+	_set_delta_label(_placement_bar.detail, delta, not moving)
+	_placement_bar.hint.text = hint
 	_confirm_button.disabled = not can_confirm
 	_confirm_button.text = PLACE_MOVE_TEXT if moving else PLACE_TEXT
 	_placement_bar.show()
@@ -163,10 +134,10 @@ func show_placement(title: String, cost: Dictionary, delta: Dictionary, hint: St
 ## the comfort lost if it were sold ([param delta]).
 func show_selection(title: String, refund: Dictionary, delta: Dictionary, hint: String) -> void:
 	hide_all()
-	_selection_title.text = title
-	_selection_refund.set_amounts(refund)
-	_set_delta_label(_selection_delta, delta, true)
-	_selection_hint.text = hint
+	_selection_bar.title.text = title
+	_selection_bar.amounts.set_amounts(refund)
+	_set_delta_label(_selection_bar.detail, delta, true)
+	_selection_bar.hint.text = hint
 	_selection_bar.show()
 
 
@@ -181,193 +152,39 @@ func describe_boosts(boosts: Dictionary) -> String:
 
 # --- Catalogue -----------------------------------------------------------------------
 
-func _build_catalogue() -> PanelContainer:
-	var panel: PanelContainer = PanelContainer.new()
-	var rows: VBoxContainer = VBoxContainer.new()
-	panel.add_child(rows)
-	_tab_header = HFlowContainer.new()
-	rows.add_child(_tab_header)
-	_cards_scroll = ScrollContainer.new()
-	_cards_scroll.custom_minimum_size.y = CARD_ROW_HEIGHT
-	_cards_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rows.add_child(_cards_scroll)
-	_cards_row = HBoxContainer.new()
-	_cards_scroll.add_child(_cards_row)
-	return panel
-
-
-## Room for the tabs in one row and the fullest category's cards. The same
-## for every tab, so the buttons never move when switching.
-func _get_catalogue_width() -> float:
-	var most_cards: int = 1
-	for category: Dictionary in HomeStore.get_categories():
-		most_cards = maxi(most_cards, HomeStore.get_catalogue(String(category.get("id", ""))).size())
-	var tabs_width: float = ThemeBuilder.PANEL_PADDING * 2.0
-	for child: Control in _tab_header.get_children():
-		tabs_width += child.get_combined_minimum_size().x + _tab_header.get_theme_constant("h_separation")
-	return maxf(tabs_width, BottomSheet.width_for_cards(most_cards, CARD_SIZE.x))
-
-
-func _build_tabs() -> void:
-	for category: Dictionary in HomeStore.get_categories():
-		var category_id: String = String(category.get("id", ""))
-		var tab: Button = Button.new()
-		tab.text = String(category.get("label", category_id))
-		tab.toggle_mode = true
-		tab.button_group = _tab_group
-		tab.pressed.connect(_select_category.bind(category_id))
-		_tab_header.add_child(tab)
-		_tab_buttons[category_id] = tab
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_header.add_child(spacer)
-	_tab_header.add_child(_button(CLOSE_TEXT, close_requested.emit))
-
-
-func _select_category(category_id: String) -> void:
-	_current_category = category_id
-	var tab: Button = _tab_buttons.get(category_id)
-	if tab != null:
-		tab.set_pressed_no_signal(true)
-	_refresh_cards()
-	_cards_scroll.scroll_horizontal = 0
-
-
-func _refresh_cards() -> void:
-	for child: Node in _cards_row.get_children():
-		_cards_row.remove_child(child)
-		child.queue_free()
-	for definition: Dictionary in HomeStore.get_catalogue(_current_category):
-		_cards_row.add_child(_build_card(definition))
-
-
-func _build_card(definition: Dictionary) -> Button:
-	var item_id: String = String(definition.get("id", ""))
-	var card: Button = Button.new()
-	card.name = item_id
-	card.custom_minimum_size = CARD_SIZE
-	card.tooltip_text = String(definition.get("name", item_id))
-	var unlocked: bool = HomeStore.is_unlocked(item_id)
-	var cost: Dictionary = definition.get("cost", {})
-	card.disabled = not unlocked or not Economy.can_afford(cost)
-	card.pressed.connect(item_chosen.emit.bind(item_id))
-
-	var padding: MarginContainer = MarginContainer.new()
-	padding.set_anchors_preset(Control.PRESET_FULL_RECT)
-	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side: String in ["left", "right", "top", "bottom"]:
-		padding.add_theme_constant_override("margin_" + side, CARD_PADDING)
-	card.add_child(padding)
-	var column: VBoxContainer = VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 4)
-	padding.add_child(column)
-	column.add_child(_card_label(String(definition.get("name", item_id)), CARD_NAME_FONT_SIZE, Color(0, 0, 0, 0)))
-	if unlocked:
-		var price: CostRow = CostRow.new()
-		price.alignment = BoxContainer.ALIGNMENT_CENTER
-		price.set_amounts(cost, true)
-		column.add_child(price)
-	else:
-		column.add_child(_lock_row(int(definition.get("unlock_level", 1))))
-	column.add_child(_card_label(describe_boosts(definition.get("boosts", {})), CARD_BOOST_FONT_SIZE, BOOST_COLOUR))
-	return card
-
-
-func _card_label(text: String, font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", font_size)
-	if colour.a > 0.0:
-		label.add_theme_color_override("font_color", colour)
-		label.add_theme_color_override("font_disabled_color", colour)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return label
-
-
-func _lock_row(level: int) -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(LockIcon.new())
-	var label: Label = _card_label(LEVEL_TEXT % level, CARD_NAME_FONT_SIZE, LOCK_TEXT_COLOUR)
-	# A wrapping label inside an HBox has no minimum width and would be
-	# squeezed to one letter per line; "Level 4" is short, so never wrap it.
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	row.add_child(label)
-	return row
+func _create_cards(category_id: String) -> Array[Button]:
+	var cards: Array[Button] = []
+	for definition: Dictionary in HomeStore.get_catalogue(category_id):
+		var item_id: String = String(definition.get("id", ""))
+		var picture: ModelThumb = ModelThumb.new("furniture|" + item_id,
+			PlaceholderArt.create_furniture.bind(definition, HomeStore.get_cell_size()), Catalogue.PICTURE_SIZE)
+		cards.append(Catalogue.create_card(definition, picture, definition.get("cost", {}), HomeStore.is_unlocked(item_id),
+			item_chosen.emit.bind(item_id), describe_boosts(definition.get("boosts", {})), definition.get("boosts", {})))
+	return cards
 
 
 func _on_progress_changed() -> void:
 	if _catalogue.visible:
-		_refresh_cards()
+		_catalogue.refresh()
 
 
 # --- Bars ----------------------------------------------------------------------------
 
-func _build_placement_bar() -> PanelContainer:
-	var parts: Dictionary = _build_bar()
-	_placement_title = parts["title"]
-	_placement_cost = parts["amounts"]
-	_placement_delta = parts["delta"]
-	_placement_hint = parts["hint"]
-	var buttons: HBoxContainer = parts["buttons"]
-	buttons.add_child(_button(ROTATE_TEXT, rotate_pressed.emit))
-	buttons.add_child(_button(CANCEL_TEXT, cancel_pressed.emit))
-	_confirm_button = _button(PLACE_TEXT, confirm_pressed.emit)
-	_confirm_button.theme_type_variation = &"AccentButton"
-	buttons.add_child(_confirm_button)
-	return parts["panel"]
+func _build_placement_bar() -> ActionBar:
+	var bar: ActionBar = ActionBar.new()
+	bar.add_action(ROTATE_TEXT, "rotate", rotate_pressed.emit)
+	bar.add_action(CANCEL_TEXT, "close", cancel_pressed.emit)
+	_confirm_button = bar.add_action(PLACE_TEXT, "check", confirm_pressed.emit, &"AccentButton")
+	return bar
 
 
-func _build_selection_bar() -> PanelContainer:
-	var parts: Dictionary = _build_bar()
-	_selection_title = parts["title"]
-	_selection_refund = parts["amounts"]
-	_selection_delta = parts["delta"]
-	_selection_hint = parts["hint"]
-	var buttons: HBoxContainer = parts["buttons"]
-	buttons.add_child(_button(MOVE_TEXT, move_pressed.emit))
-	buttons.add_child(_button(ROTATE_TEXT, turn_pressed.emit))
-	var sell: Button = _button(SELL_TEXT, sell_pressed.emit)
-	sell.theme_type_variation = &"AccentButton"
-	buttons.add_child(sell)
-	buttons.add_child(_button(DONE_TEXT, close_requested.emit))
-	return parts["panel"]
-
-
-## A bar: title + amounts, a comfort-change line, a hint, and a button row
-## that wraps under the text on narrow screens.
-func _build_bar() -> Dictionary:
-	var panel: PanelContainer = PanelContainer.new()
-	var layout: HFlowContainer = HFlowContainer.new()
-	panel.add_child(layout)
-	var info: VBoxContainer = VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.custom_minimum_size.x = BAR_TEXT_MIN_WIDTH
-	info.add_theme_constant_override("separation", 2)
-	layout.add_child(info)
-	var title_row: HBoxContainer = HBoxContainer.new()
-	info.add_child(title_row)
-	var title: Label = Label.new()
-	title_row.add_child(title)
-	var amounts: CostRow = CostRow.new()
-	title_row.add_child(amounts)
-	var delta: Label = Label.new()
-	delta.theme_type_variation = &"Caption"
-	delta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(delta)
-	var hint: Label = Label.new()
-	hint.theme_type_variation = &"Caption"
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(hint)
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.size_flags_horizontal = Control.SIZE_SHRINK_END
-	layout.add_child(buttons)
-	return {"panel": panel, "title": title, "amounts": amounts, "delta": delta, "hint": hint, "buttons": buttons}
+func _build_selection_bar() -> ActionBar:
+	var bar: ActionBar = ActionBar.new()
+	bar.add_action(MOVE_TEXT, "move", move_pressed.emit)
+	bar.add_action(ROTATE_TEXT, "rotate", turn_pressed.emit)
+	bar.add_action(SELL_TEXT, "coins", sell_pressed.emit, &"DangerButton")
+	bar.add_action(DONE_TEXT, "check", close_requested.emit)
+	return bar
 
 
 ## "Home: Energy +12, Comfort +2" in green (red for losses).
@@ -377,7 +194,7 @@ func _set_delta_label(label: Label, delta: Dictionary, shown: bool) -> void:
 		return
 	if delta.is_empty():
 		label.text = NO_CHANGE_TEXT
-		label.add_theme_color_override("font_color", LOCK_TEXT_COLOUR)
+		label.add_theme_color_override("font_color", UiStyle.MUTED)
 		return
 	var parts: PackedStringArray = []
 	var any_gain: bool = false
@@ -386,11 +203,5 @@ func _set_delta_label(label: Label, delta: Dictionary, shown: bool) -> void:
 			parts.append(DELTA_ENTRY % [String(_need_names[need]), int(delta[need])])
 			any_gain = any_gain or int(delta[need]) > 0
 	label.text = DELTA_PREFIX + ", ".join(parts)
-	label.add_theme_color_override("font_color", GAIN_COLOUR if any_gain else LOSS_COLOUR)
+	label.add_theme_color_override("font_color", UiStyle.GAIN_TEXT if any_gain else UiStyle.NEGATIVE)
 
-
-func _button(text: String, on_pressed: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	button.pressed.connect(on_pressed)
-	return button

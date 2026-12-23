@@ -21,20 +21,24 @@ signal visitor_pressed(member_id: String)
 ## Same layer as the build menu (they are never shown together).
 const CARD_LAYER: int = 11
 
-## Width of the card's text (long button rows may widen it a little).
-const WIDTH: float = 467.0
-
-## Colour of the warning line.
-const WARNING_COLOUR: Color = Color(0.8, 0.35, 0.1)
+## Width of the card, its picture of the building, icons beside lines and
+## the gap between lines (points).
+const WIDTH: float = 420.0
+const PICTURE_SIZE: Vector2 = Vector2(76.0, 58.0)
+const LINE_ICON: float = 18.0
+const LINE_GAP: float = 3.0
 
 const CLOSE_TEXT: String = "Close"
 const ENTER_HOME_TEXT: String = "Enter home"
 const VISITORS_CAPTION: String = "Inside now:"
 
 var _panel: PanelContainer
+var _picture_slot: CenterContainer
+var _picture_id: String = ""
 var _title: Label
 var _details: Label
 var _warning: Label
+var _warning_row: HBoxContainer
 var _note: Label
 var _play_button: Button
 var _home_button: Button
@@ -46,36 +50,62 @@ func _ready() -> void:
 	var sheet: BottomSheet = BottomSheet.new()
 	add_child(sheet)
 	_panel = PanelContainer.new()
-	sheet.add_panel(_panel, func() -> float: return WIDTH)
-	var rows: VBoxContainer = VBoxContainer.new()
+	sheet.add_panel(_panel, func() -> float: return UiStyle.px(WIDTH))
+	var rows: VBoxContainer = UiKit.column()
 	_panel.add_child(rows)
-	_title = Label.new()
-	_title.theme_type_variation = &"HeaderMedium"
-	rows.add_child(_title)
-	_details = _wrapping_label(rows)
-	_warning = _wrapping_label(rows)
-	_warning.add_theme_color_override("font_color", WARNING_COLOUR)
-	_note = _wrapping_label(rows)
-	_note.theme_type_variation = &"Caption"
+	rows.add_child(_build_header())
 	_visitors_row = HFlowContainer.new()
 	rows.add_child(_visitors_row)
-	var buttons: HBoxContainer = HBoxContainer.new()
+	var buttons: HBoxContainer = UiKit.row()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	rows.add_child(buttons)
-	_play_button = Button.new()
-	_play_button.theme_type_variation = &"AccentButton"
-	_play_button.pressed.connect(play_pressed.emit)
-	buttons.add_child(_play_button)
-	_home_button = Button.new()
-	_home_button.text = ENTER_HOME_TEXT
-	_home_button.theme_type_variation = &"AccentButton"
+	_home_button = UiKit.action_button(ENTER_HOME_TEXT, "door", &"AccentButton")
 	_home_button.pressed.connect(home_pressed.emit)
 	buttons.add_child(_home_button)
-	var close_button: Button = Button.new()
-	close_button.text = CLOSE_TEXT
-	close_button.pressed.connect(close)
-	buttons.add_child(close_button)
+	_play_button = UiKit.action_button("", "play", &"PlayButton")
+	_play_button.pressed.connect(play_pressed.emit)
+	buttons.add_child(_play_button)
 	hide()
+
+
+## Picture on the left, name and facts beside it, close at the right.
+func _build_header() -> HBoxContainer:
+	var header: HBoxContainer = UiKit.row()
+	_picture_slot = CenterContainer.new()
+	_picture_slot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	header.add_child(_picture_slot)
+	var words: VBoxContainer = UiKit.column(LINE_GAP)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(words)
+	_title = UiKit.paragraph("", &"HeaderMedium")
+	words.add_child(_title)
+	_details = UiKit.paragraph("")
+	words.add_child(_details)
+	_warning_row = UiKit.row(LINE_GAP)
+	words.add_child(_warning_row)
+	_warning_row.add_child(UiIcons.create_rect("warning", LINE_ICON))
+	_warning = UiKit.paragraph("", &"SmallStrong")
+	_warning.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_warning_row.add_child(_warning)
+	_note = UiKit.paragraph("", &"Caption")
+	words.add_child(_note)
+	var close_button: Button = UiKit.icon_button("close", CLOSE_TEXT)
+	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close_button.pressed.connect(close)
+	header.add_child(close_button)
+	return header
+
+
+## Shows the picture of the building the card is about.
+func set_building(definition: Dictionary) -> void:
+	var building_id: String = String(definition.get("id", ""))
+	if building_id == _picture_id:
+		return
+	_picture_id = building_id
+	for child: Node in _picture_slot.get_children():
+		child.queue_free()
+	_picture_slot.add_child(BuildMenu.create_picture(definition, PICTURE_SIZE))
 
 
 ## Shows the card. Empty strings hide their line; an empty
@@ -83,11 +113,12 @@ func _ready() -> void:
 func show_info(title: String, details: String, warning: String, note: String, play_text: String, play_enabled: bool) -> void:
 	_title.text = title
 	_set_line(_details, details)
-	_set_line(_warning, warning)
+	_warning.text = warning
+	_warning_row.visible = not warning.is_empty()
 	_set_line(_note, note)
 	_play_button.visible = not play_text.is_empty()
-	_play_button.text = play_text
-	_play_button.disabled = not play_enabled
+	UiKit.set_cost_button_text(_play_button, play_text)
+	UiKit.set_cost_button_enabled(_play_button, play_enabled)
 	if not visible: AudioManager.play("panel_open")
 	show()
 
@@ -106,13 +137,14 @@ func set_visitors(visitors: Array[Dictionary]) -> void:
 	_visitors_row.visible = not visitors.is_empty()
 	if visitors.is_empty():
 		return
-	var caption: Label = Label.new()
-	caption.text = VISITORS_CAPTION
+	var caption: Label = UiKit.label(VISITORS_CAPTION, &"Caption")
 	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_visitors_row.add_child(caption)
 	for visitor: Dictionary in visitors:
 		var button: Button = Button.new()
 		button.text = String(visitor.get("name", ""))
+		if visitor.has("portrait"):
+			button.icon = visitor["portrait"]
 		button.pressed.connect(visitor_pressed.emit.bind(String(visitor.get("id", ""))))
 		_visitors_row.add_child(button)
 
@@ -136,10 +168,3 @@ func _set_line(label: Label, text: String) -> void:
 	label.text = text
 	label.visible = not text.is_empty()
 
-
-func _wrapping_label(parent: Control) -> Label:
-	var label: Label = Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = WIDTH
-	parent.add_child(label)
-	return label

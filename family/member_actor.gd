@@ -79,17 +79,10 @@ const HOME_SPOT_CENTRE_SLOT: float = 2.5
 const HOME_SPOT_DEPTHS: Array[float] = [0.06, 0.14]
 
 ## Bubbles: lift above the head, extra lift per visitor slot (so several
-## people in one building stack), font and outline sizes.
+## people in one building stack).
 const BUBBLE_LIFT: float = 0.35
 const VISIT_BUBBLE_SLOT_LIFT: float = 0.42
 const VISIT_BUBBLE_BASE_LIFT: float = 1.2
-const BUBBLE_FONT_SIZE: int = 44
-const BUBBLE_OUTLINE_SIZE: int = 18
-## With fixed_size the bubble keeps one on-screen size at every zoom.
-const BUBBLE_PIXEL_SIZE: float = 0.0015
-const BUBBLE_OUTLINE_COLOUR: Color = Color(1, 1, 1, 0.95)
-## Bubbles draw above the world but should not cover UI-sized areas.
-const BUBBLE_RENDER_PRIORITY: int = 10
 
 ## Tap-target height (world units) of the bubble of a member inside a building.
 const VISIT_PICK_HEIGHT: float = 0.3
@@ -108,9 +101,6 @@ const TEXT_VISITING: String = "At %s"
 const TEXT_HOPPING: String = "Hurrying home"
 const TEXT_WANTS_UNSERVED: String = "Wants %s - nothing in town offers it yet"
 const TEXT_WANTS_UNREACHABLE: String = "Wants %s - can't get there by road"
-const BUBBLE_WANT_SUFFIX: String = "?"
-const VISIT_BUBBLE_FORMAT: String = "%s: %s"
-const VISIT_BUBBLE_NO_NEED: String = "..."
 
 ## Refusals for [method send_to].
 const REFUSE_NOT_A_PLACE: String = "Tap a building, not a road"
@@ -130,7 +120,7 @@ var _map: CityMap
 var _slot: int = 0
 
 var _figure: Node3D
-var _bubble: Label3D
+var _bubble: WorldTag
 
 var _state: State = State.AT_HOME
 var _purpose: Purpose = Purpose.NONE
@@ -178,7 +168,6 @@ func _ready() -> void:
 	_build_figure()
 	_bubble = _create_bubble()
 	add_child(_bubble)
-	UiScale.changed.connect(func() -> void: _bubble.pixel_size = BUBBLE_PIXEL_SIZE * UiScale.world_label_factor())
 	_map.map_changed.connect(_on_map_changed)
 	_wait_timer = float(_logic.behaviour.get("first_think_delay_seconds", DEFAULT_THINK_SECONDS)) \
 		+ float(_logic.behaviour.get("first_think_stagger_seconds", 0.0)) * _slot
@@ -715,31 +704,22 @@ func _nearest_road_cell(world_position: Vector3) -> Vector2i:
 
 # --- Bubbles -------------------------------------------------------------------------
 
-func _create_bubble() -> Label3D:
-	var label: Label3D = Label3D.new()
-	label.name = "Bubble"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.fixed_size = true
-	label.pixel_size = BUBBLE_PIXEL_SIZE * UiScale.world_label_factor()
-	label.font_size = BUBBLE_FONT_SIZE
-	label.outline_size = BUBBLE_OUTLINE_SIZE
-	label.outline_modulate = BUBBLE_OUTLINE_COLOUR
-	label.render_priority = BUBBLE_RENDER_PRIORITY
-	label.outline_render_priority = BUBBLE_RENDER_PRIORITY - 1
-	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	label.visible = false
-	return label
+func _create_bubble() -> WorldTag:
+	var tag: WorldTag = WorldTag.new(WorldTag.Priority.WANT)
+	tag.name = "Bubble"
+	tag.visible = false
+	return tag
 
 
-## "Food?" over the head: the member wants [param need] and nothing serves
+## The need's icon in a bubble over the head: the member wants [param need] and nothing serves
 ## it ([param reachable_problem] false) or nothing reachable does (true).
 func _show_want(need: String, reachable_problem: bool) -> void:
 	_want_need = need
 	_want_reachable_problem = reachable_problem
 	_want_seconds = _behaviour_float("bubble_seconds", DEFAULT_BUBBLE_SECONDS)
-	_bubble.text = _logic.get_need_icon_text(need) + BUBBLE_WANT_SUFFIX
-	_bubble.modulate = _logic.get_need_colour(need).darkened(0.2)
+	_bubble.text = ""
+	_bubble.icon_name = need
+	_bubble.priority = WorldTag.Priority.WANT
 	_bubble.position = Vector3.UP * (get_pick_height() + BUBBLE_LIFT)
 	_bubble.visible = true
 
@@ -752,11 +732,12 @@ func _update_want_bubble(delta: float) -> void:
 		_bubble.visible = false
 
 
-## "Ada: Food" over the door of the building they are in, stacked by slot.
+## Their need and name on a tag over the door of the building they are in, stacked by slot.
 func _show_visit_bubble() -> void:
-	var activity: String = _logic.get_need_icon_text(_target_need) if not _target_need.is_empty() else VISIT_BUBBLE_NO_NEED
-	_bubble.text = VISIT_BUBBLE_FORMAT % [member.display_name, activity]
-	_bubble.modulate = member.colour.darkened(0.25)
+	_bubble.text = member.display_name
+	_bubble.icon_name = _target_need
+	_bubble.colour = member.colour
+	_bubble.priority = WorldTag.Priority.VISIT
 	_bubble.position = Vector3.UP * (VISIT_BUBBLE_BASE_LIFT + VISIT_BUBBLE_SLOT_LIFT * _slot)
 	_bubble.visible = true
 

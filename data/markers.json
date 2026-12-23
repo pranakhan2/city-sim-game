@@ -1,6 +1,6 @@
 {
-	"_comment": "How buildings that host a mini-game stand out. play_accent_colour: the shared 'you can play here' colour used by the rooftop sign (PlaceholderArt), the marker badge ring, and the HUD Games button. sign: proportions of the rooftop play sign added to every building whose hosted_minigame is registered in minigames.json (world units; board_width_ratio is a share of the wall width). marker: the floating badge over each such building - on-screen size in UI pixels at near/far camera distances (it shrinks gently as you zoom out, never vanishing or dominating), bob height (share of the badge size) and speed, how far above the roof it floats, tap radius (share of the marker's on-screen height, never below min_tap_radius_pixels) and how see-through it gets in build mode. icons: per mini-game id, which procedural icon to draw (match3 'treat', memory 'card', merge 'gear', sorting 'crate', blocks 'block') and its colour.",
-	"play_accent_colour": "#16b5b0",
+	"_comment": "How buildings that host a mini-game stand out. play_accent_colour: the shared 'you can play here' colour (keep it equal to UiStyle.PLAY) used by the rooftop sign (PlaceholderArt), the marker badge ring, and the HUD Games button. sign: proportions of the rooftop play sign added to every building whose hosted_minigame is registered in minigames.json (world units; board_width_ratio is a share of the wall width). marker: the floating badge over each such building - on-screen size in points (see UiStyle) at near/far camera distances (it shrinks gently as you zoom out, never vanishing or dominating), bob height (share of the badge size) and speed, how far above the roof it floats, tap radius (share of the marker's on-screen height, never below min_tap_radius_points) and how see-through it gets in build mode. icons: per mini-game id, which procedural icon to draw (match3 'treat', memory 'card', merge 'gear', sorting 'crate', blocks 'block') and its colour.",
+	"play_accent_colour": "#46d3b0",
 	"sign": {
 		"board_width_ratio": 0.7,
 		"board_max_width": 1.8,
@@ -12,17 +12,17 @@
 		"trim_width": 0.12
 	},
 	"marker": {
-		"pixels_near": 92,
-		"pixels_far": 58,
+		"points_near": 66,
+		"points_far": 46,
 		"near_distance": 10.0,
 		"far_distance": 70.0,
 		"bob_ratio": 0.09,
 		"bob_hertz": 0.8,
 		"roof_gap": 0.7,
 		"tap_radius_ratio": 0.45,
-		"min_tap_radius_pixels": 30,
+		"min_tap_radius_points": 24,
 		"build_mode_alpha": 0.25,
-		"texture_pixels": 128
+		"texture_pixels": 192
 	},
 	"icons": {
 		"match3": { "icon": "treat", "colour": "#e85a7a" },

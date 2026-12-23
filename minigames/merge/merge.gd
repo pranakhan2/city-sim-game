@@ -12,7 +12,7 @@
 ## - [MergeBoard]: bench rules (no nodes, tested in tests/test_merge.gd).
 ## - [MergeRound]: clock, score and orders (no nodes, tested too).
 ## - [MergeBoardView]: bench drawing, drag input and item animation.
-## - [MergeOrderCard], [MergeSupplyCrate], [MergeStarBar]: the widgets.
+## - [MergeOrderCard], [MergeSupplyCrate]: the widgets.
 ## - This script: HUD, layout (landscape and portrait) and the glue that
 ##   applies each player action to the rules and then tells the views.
 ##
@@ -25,40 +25,22 @@ extends MinigameBase
 ## Workshop wall colour behind everything.
 const BACKGROUND_COLOUR: Color = Color(0.9, 0.84, 0.76)
 
-## Margin around the whole layout.
-const SCREEN_MARGIN: int = 24
+## Gap between the big layout blocks, and between rows inside them (points).
+const LAYOUT_GAP: float = 12.0
+const ROW_GAP: float = 6.0
 
-## In portrait, extra room at the top so the shared pause button (top-right)
-## does not cover the HUD.
-const PORTRAIT_TOP_MARGIN: int = 104
+## Landscape: width of the column with orders and crate (points), narrow and
+## on roomy screens.
+const LANDSCAPE_SIDE_WIDTH: float = 150.0
+const ROOMY_SIDE_WIDTH: float = 176.0
 
-## In landscape, room above the order column for the pause button.
-const PAUSE_BUTTON_ROOM: float = 80.0
+## Supply crate size in portrait (points; wide, an easy target under the bench).
+const PORTRAIT_CRATE_SIZE: Vector2 = Vector2(190.0, 62.0)
 
-## Gap between the big layout blocks, and between rows inside them.
-const LAYOUT_SPACING: int = 20
-const ROW_SPACING: int = 10
+## Tallest the crate gets in landscape (points), so it stays crate-shaped on tablets.
+const MAX_CRATE_HEIGHT: float = 140.0
 
-## Widths of the HUD column and the order column in landscape.
-const LANDSCAPE_HUD_WIDTH: float = 330.0
-const LANDSCAPE_SIDE_WIDTH: float = 250.0
-
-## Supply crate size in portrait (wider so it is an easy target under the bench).
-const PORTRAIT_CRATE_SIZE: Vector2 = Vector2(320.0, 110.0)
-
-## Tallest the crate gets in landscape, so it stays crate-shaped on tablets.
-const MAX_CRATE_HEIGHT: float = 230.0
-
-## Font size of the big score / time numbers and their normal colour.
-const BIG_NUMBER_FONT_SIZE: int = 48
-
-## Fixed width of each counter column (fits scores up to "88,888"), so a
-## growing score never pushes the layout (and the bench) sideways.
-const COUNTER_WIDTH: float = 135.0
-const NUMBER_COLOUR: Color = Color(0.3, 0.18, 0.12)
-
-## The clock turns this colour and pulses with this many seconds left.
-const LOW_TIME_COLOUR: Color = Color(0.84, 0.37, 0.0)
+## The clock turns red and pulses with this many seconds left.
 const LOW_TIME_SECONDS: float = 10.0
 const LOW_TIME_PULSE_SCALE: float = 1.12
 
@@ -75,8 +57,7 @@ const FINISH_DELAY: float = 1.2
 ## repeatedly does not stack messages.
 const FULL_BANNER_COOLDOWN: float = 1.5
 
-## Seconds per minute, for the clock display.
-const SECONDS_PER_MINUTE: int = 60
+const HOW_TO_TEXT: String = "Drag two matching parts together to craft the next one. Fill orders for big points!"
 
 var _board: MergeBoard
 var _round: MergeRound = MergeRound.new()
@@ -88,11 +69,10 @@ var _side_column: VBoxContainer
 var _side_header: Label
 var _layout: BoxContainer
 var _margin: MarginContainer
-var _hud_panel: PanelContainer
+var _hud: MinigameHud
 var _how_to_label: Label
 var _score_label: Label
 var _time_label: Label
-var _star_bar: MergeStarBar
 var _portrait: bool = false
 var _layout_built: bool = false
 ## True from the moment the clock runs out (or the bench locks up) until
@@ -135,7 +115,7 @@ func _start_game() -> void:
 	_round.start(_board)
 	_board_view.build_from_board(_board)
 	_board_view.input_enabled = true
-	_star_bar.setup(get_star_thresholds())
+	_hud.meter.setup(get_star_thresholds())
 	_displayed_score = 0.0
 	for card: MergeOrderCard in _order_cards:
 		card.show_order(_round.get_order(card.slot))
@@ -358,17 +338,17 @@ func _reset_idle() -> void:
 # --- HUD -----------------------------------------------------------------------
 
 func _update_score() -> void:
-	_star_bar.set_score(_round.score)
+	_hud.meter.set_score(_round.score)
 	var tween: Tween = create_tween()
 	tween.tween_property(self, "_displayed_score", float(_round.score), SCORE_ROLL_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _update_time_label() -> void:
 	var seconds: int = ceili(_round.time_left)
-	_time_label.text = "%d:%02d" % [seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE]
+	_time_label.text = MinigameHud.format_time(seconds)
 	var low: bool = _round.time_left <= LOW_TIME_SECONDS
 	AudioManager.play_countdown_tick(_round.time_left, LOW_TIME_SECONDS)
-	_time_label.add_theme_color_override("font_color", LOW_TIME_COLOUR if low else NUMBER_COLOUR)
+	MinigameHud.set_low(_time_label, low)
 	_time_label.pivot_offset = _time_label.size / 2.0
 	# Pulse once per second while time is short.
 	var pulse: float = fmod(_round.time_left, 1.0) if low else 0.0
@@ -390,10 +370,13 @@ func _build_ui() -> void:
 	add_child(_margin)
 
 	_layout = BoxContainer.new()
-	_layout.add_theme_constant_override("separation", LAYOUT_SPACING)
+	_layout.add_theme_constant_override("separation", UiStyle.pxi(LAYOUT_GAP))
 	_margin.add_child(_layout)
 
-	_hud_panel = _build_hud()
+	_hud = MinigameHud.new(MinigameHud.Shape.SIGN, _resolved_title(), get_star_thresholds())
+	_score_label = _hud.add_counter("Score", "88,888")
+	_time_label = _hud.add_counter("Time", "8:88")
+	_how_to_label = _hud.add_line(HOW_TO_TEXT)
 
 	_board_view = MergeBoardView.new()
 	_board_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -405,7 +388,7 @@ func _build_ui() -> void:
 	_board_view.player_interacted.connect(_reset_idle)
 
 	_orders_box = BoxContainer.new()
-	_orders_box.add_theme_constant_override("separation", ROW_SPACING)
+	_orders_box.add_theme_constant_override("separation", UiStyle.pxi(ROW_GAP))
 	for slot: int in MergeTuning.ORDER_SLOTS:
 		var card: MergeOrderCard = MergeOrderCard.new()
 		card.slot = slot
@@ -418,64 +401,8 @@ func _build_ui() -> void:
 	_crate.pressed.connect(_on_crate_pressed)
 
 	_side_column = VBoxContainer.new()
-	_side_column.add_theme_constant_override("separation", ROW_SPACING)
-	_side_header = Label.new()
-	_side_header.text = "Orders"
-	_side_header.theme_type_variation = &"HeaderMedium"
-	_side_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-func _build_hud() -> PanelContainer:
-	var panel: PanelContainer = PanelContainer.new()
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", ROW_SPACING)
-	rows.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(rows)
-
-	var title: Label = Label.new()
-	title.text = display_title if not display_title.is_empty() else "Tinker Bench"
-	title.theme_type_variation = &"HeaderMedium"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(title)
-
-	var counters: HBoxContainer = HBoxContainer.new()
-	counters.alignment = BoxContainer.ALIGNMENT_CENTER
-	counters.add_theme_constant_override("separation", LAYOUT_SPACING)
-	rows.add_child(counters)
-	_score_label = _add_counter(counters, "Score")
-	_time_label = _add_counter(counters, "Time")
-
-	_star_bar = MergeStarBar.new()
-	rows.add_child(_star_bar)
-
-	var thresholds: Array[int] = get_star_thresholds()
-	_how_to_label = Label.new()
-	_how_to_label.theme_type_variation = &"Caption"
-	_how_to_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_how_to_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_how_to_label.text = "Drag two matching parts together to craft the next one. Fill orders for big points!\n\n2 stars at %s\n3 stars at %s" % [
-		Hud.format_amount(thresholds[1]), Hud.format_amount(thresholds[2])]
-	rows.add_child(_how_to_label)
-	return panel
-
-
-## Adds a captioned big-number column to [param parent]; returns the number label.
-func _add_counter(parent: Control, caption_text: String) -> Label:
-	var column: VBoxContainer = VBoxContainer.new()
-	column.custom_minimum_size = Vector2(COUNTER_WIDTH, 0.0)
-	parent.add_child(column)
-	var caption: Label = Label.new()
-	caption.text = caption_text
-	caption.theme_type_variation = &"Caption"
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(caption)
-	var number: Label = Label.new()
-	number.text = "0"
-	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	number.add_theme_font_size_override("font_size", BIG_NUMBER_FONT_SIZE)
-	number.add_theme_color_override("font_color", NUMBER_COLOUR)
-	column.add_child(number)
-	return number
+	_side_column.add_theme_constant_override("separation", UiStyle.pxi(ROW_GAP))
+	_side_header = UiKit.centred("Orders", &"HeaderMedium")
 
 
 # --- Layout --------------------------------------------------------------------
@@ -485,8 +412,7 @@ func _add_counter(parent: Control, caption_text: String) -> Label:
 ## The blocks are re-parented only when the orientation actually flips.
 func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
-	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
-	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
+	MinigameHud.fit_margins(_margin, size, false)
 	if _layout_built and portrait == _portrait:
 		if not portrait:
 			_fit_crate()
@@ -495,39 +421,35 @@ func _update_layout() -> void:
 	_portrait = portrait
 	if _board_view != null:
 		_board_view.cancel_drag()
-	for node: Control in [_hud_panel, _board_view, _side_column, _orders_box, _crate, _side_header]:
+	for node: Control in [_hud, _board_view, _side_column, _orders_box, _crate, _side_header]:
 		if node.get_parent() != null:
 			node.get_parent().remove_child(node)
 
 	_layout.vertical = portrait
 	_orders_box.vertical = not portrait
-	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
 	_how_to_label.visible = not portrait
-	_hud_panel.size_flags_vertical = Control.SIZE_FILL if portrait else Control.SIZE_SHRINK_CENTER
+	_hud.fit(portrait)
 
 	if portrait:
-		_hud_panel.custom_minimum_size = Vector2.ZERO
-		_crate.custom_minimum_size = PORTRAIT_CRATE_SIZE
+		_crate.custom_minimum_size = UiStyle.size(PORTRAIT_CRATE_SIZE)
 		_crate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_crate.size_flags_vertical = Control.SIZE_FILL
-		for child: Control in [_hud_panel, _orders_box, _board_view, _crate]:
+		for child: Control in [_hud, _orders_box, _board_view, _crate]:
 			_layout.add_child(child)
 	else:
-		_hud_panel.custom_minimum_size = Vector2(LANDSCAPE_HUD_WIDTH, 0.0)
-		_side_column.custom_minimum_size = Vector2(LANDSCAPE_SIDE_WIDTH, 0.0)
+		_side_column.custom_minimum_size = Vector2(UiStyle.px(ROOMY_SIDE_WIDTH if UiScale.is_roomy() else LANDSCAPE_SIDE_WIDTH), 0.0)
 		_crate.size_flags_horizontal = Control.SIZE_FILL
 		_fit_crate()
 		var pause_room: Control = _side_column.get_node_or_null("PauseRoom")
 		if pause_room == null:
 			pause_room = Control.new()
 			pause_room.name = "PauseRoom"
-			pause_room.custom_minimum_size = Vector2(0.0, PAUSE_BUTTON_ROOM)
+			pause_room.custom_minimum_size = Vector2(0.0, UiStyle.touch())
 			pause_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_side_column.add_child(pause_room)
 		for child: Control in [_side_header, _orders_box, _crate]:
 			_side_column.add_child(child)
-		for child: Control in [_hud_panel, _board_view, _side_column]:
+		for child: Control in [_hud, _board_view, _side_column]:
 			_layout.add_child(child)
 
 
@@ -535,5 +457,5 @@ func _update_layout() -> void:
 ## and stops growing at [constant MAX_CRATE_HEIGHT] on tall ones.
 func _fit_crate() -> void:
 	var tall_screen: bool = size.y >= UiScale.ROOMY_SHORT_UNITS
-	_crate.custom_minimum_size = Vector2(MergeSupplyCrate.MIN_CRATE_SIZE.x, MAX_CRATE_HEIGHT) if tall_screen else MergeSupplyCrate.MIN_CRATE_SIZE
+	_crate.custom_minimum_size = UiStyle.size(Vector2(MergeSupplyCrate.MIN_CRATE_SIZE.x, MAX_CRATE_HEIGHT) if tall_screen else MergeSupplyCrate.MIN_CRATE_SIZE)
 	_crate.size_flags_vertical = Control.SIZE_FILL if tall_screen else Control.SIZE_EXPAND_FILL

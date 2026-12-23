@@ -9,11 +9,8 @@
 class_name BottomSheet
 extends MarginContainer
 
-## Gap between the panels and the screen edges.
-const SCREEN_MARGIN: float = 10.0
-
-## Widest a one-line bar (placing, bulldozing, selling) gets.
-const BAR_MAX_WIDTH: float = 1000.0
+## Widest a one-line bar (placing, bulldozing, selling) gets (points).
+const BAR_MAX_WIDTH: float = 760.0
 
 var _stack: VBoxContainer
 ## Panel -> widest it may get (Callable returning float).
@@ -54,12 +51,18 @@ func get_available_width() -> float:
 func refit() -> void:
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
 	for side: String in ["left", "right", "bottom"]:
-		add_theme_constant_override("margin_" + side, roundi(SCREEN_MARGIN + float(insets[side])))
-	add_theme_constant_override("margin_top", roundi(SCREEN_MARGIN))
+		add_theme_constant_override("margin_" + side, roundi(UiStyle.px(UiStyle.SCREEN_MARGIN) + float(insets[side])))
+	add_theme_constant_override("margin_top", UiStyle.pxi(UiStyle.SCREEN_MARGIN))
 	for panel: Control in _max_widths:
 		panel.custom_minimum_size.x = minf(get_available_width(), float((_max_widths[panel] as Callable).call()))
 
 
-## Units a catalogue needs to show [param card_count] cards side by side.
-static func width_for_cards(card_count: int, card_width: float) -> float:
-	return card_count * card_width + (card_count - 1) * ThemeBuilder.CONTAINER_SEPARATION + ThemeBuilder.PANEL_PADDING * 2.0
+## Logical units a catalogue needs to show [param card_count] cards of
+## [param card_points] width side by side, [param gap_points] apart.
+static func width_for_cards(card_count: int, card_points: float, gap_points: float) -> float:
+	return UiStyle.px(card_count * card_points + (card_count - 1) * gap_points + (UiStyle.PAD + UiStyle.BORDER) * 2.0)
+
+
+## Widest a one-line bar gets, in logical units.
+static func bar_width() -> float:
+	return UiStyle.px(BAR_MAX_WIDTH)

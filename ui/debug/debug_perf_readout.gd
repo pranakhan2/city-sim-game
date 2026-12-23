@@ -14,15 +14,11 @@ enum Corner { BOTTOM_LEFT, TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT }
 ## Refresh the text this often (real time); the graph redraws every frame.
 const REFRESH_MSEC: int = 250
 
-## Gap from the screen edge (plus the safe-area inset).
-const EDGE_MARGIN: float = 8.0
-
-## Look: text size, background, padding.
-const FONT_SIZE: int = 15
-const BACKGROUND_COLOUR: Color = Color(0.05, 0.06, 0.1, 0.72)
-const TEXT_COLOUR: Color = Color(0.95, 0.97, 1.0)
-const PADDING: float = 8.0
-const CORNER_RADIUS: int = 8
+## See-through ink, so the game stays visible behind it. Text and padding in
+## points; smaller than any text in the game itself.
+const BACKGROUND_COLOUR: Color = Color(UiStyle.INK, 0.78)
+const FONT_SIZE: float = 11.0
+const PADDING: Vector2 = Vector2(6.0, 5.0)
 
 ## Where the readout sits (a [enum Corner] value).
 var corner: int = Corner.BOTTOM_LEFT:
@@ -43,8 +39,8 @@ func _ready() -> void:
 	add_child(column)
 	_label = Label.new()
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label.add_theme_font_size_override(&"font_size", FONT_SIZE)
-	_label.add_theme_color_override(&"font_color", TEXT_COLOUR)
+	_label.add_theme_font_size_override(&"font_size", UiStyle.pxi(FONT_SIZE))
+	_label.add_theme_color_override(&"font_color", UiStyle.SURFACE)
 	column.add_child(_label)
 	_graph = DebugFrameGraph.new()
 	_graph.stats = DebugMode.frame_stats
@@ -75,13 +71,14 @@ func _refresh_text() -> void:
 func _place() -> void:
 	if not is_inside_tree():
 		return
+	var margin: float = UiStyle.px(UiStyle.GAP)
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
 	size = get_combined_minimum_size()
-	var left: float = float(insets["left"]) + EDGE_MARGIN
-	var right: float = screen.x - float(insets["right"]) - EDGE_MARGIN - size.x
-	var top: float = float(insets["top"]) + EDGE_MARGIN
-	var bottom: float = screen.y - float(insets["bottom"]) - EDGE_MARGIN - size.y
+	var left: float = float(insets["left"]) + margin
+	var right: float = screen.x - float(insets["right"]) - margin - size.x
+	var top: float = float(insets["top"]) + margin
+	var bottom: float = screen.y - float(insets["bottom"]) - margin - size.y
 	match corner:
 		Corner.TOP_LEFT:
 			position = Vector2(left, top)
@@ -94,8 +91,6 @@ func _place() -> void:
 
 
 func _make_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = BACKGROUND_COLOUR
-	style.set_corner_radius_all(CORNER_RADIUS)
-	style.set_content_margin_all(PADDING)
+	var style: StyleBoxFlat = ThemeBuilder.flat(BACKGROUND_COLOUR, UiStyle.INSET_RADIUS)
+	ThemeBuilder.set_padding(style, PADDING)
 	return style

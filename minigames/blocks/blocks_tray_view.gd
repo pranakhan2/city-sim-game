@@ -31,7 +31,7 @@ signal drag_cancelled
 const PALLET_COLOUR: Color = Color(0.7, 0.52, 0.32)
 
 ## Darker colour of the pallet slats and edges.
-const PALLET_EDGE_COLOUR: Color = Color(0.5, 0.35, 0.2)
+const PALLET_EDGE_COLOUR: Color = UiStyle.INK
 
 ## Width of the pallet's edge in pixels.
 const PALLET_EDGE_WIDTH: int = 4

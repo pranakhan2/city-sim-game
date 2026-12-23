@@ -39,6 +39,8 @@ const DEFAULT_COLOUR: Color = Color(0.6, 0.6, 0.65)
 const DEFAULT_HAIR_COLOUR: Color = Color(0.3, 0.2, 0.15)
 const DEFAULT_START_NEED: float = 75.0
 const DEFAULT_STAGE: String = "adult"
+## Gender drawn with short hair.
+const SHORT_HAIR_GENDER: String = "man"
 const FALLBACK_PRONOUNS: Dictionary = {"they": "they", "them": "them", "their": "their", "theirs": "theirs", "themself": "themself", "plural": true}
 
 ## Unique, saved id ("r3").
@@ -150,6 +152,11 @@ func apply_lookups(family_table: Dictionary) -> void:
 ## "Maya Okafor".
 func get_full_name() -> String:
 	return first_name if surname.is_empty() else "%s %s" % [first_name, surname]
+
+
+## True if this resident wears their hair long (portraits and models).
+func has_long_hair() -> bool:
+	return gender != SHORT_HAIR_GENDER
 
 
 ## "she/her", "he/him", "they/them".

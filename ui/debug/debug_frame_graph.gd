@@ -5,8 +5,8 @@
 class_name DebugFrameGraph
 extends Control
 
-## Size of the graph.
-const GRAPH_SIZE: Vector2 = Vector2(240, 56)
+## Size of the graph (points).
+const GRAPH_SIZE: Vector2 = Vector2(170.0, 40.0)
 
 ## Frame time at the top edge; grows to fit the slowest frame shown, so
 ## slow software-rendered or phone frames still draw a readable line.
@@ -17,12 +17,12 @@ const TOP_HEADROOM: float = 1.15
 ## Guide lines (frame times of 60 and 30 fps) and their colours.
 const GUIDE_60_MS: float = 1000.0 / 60.0
 const GUIDE_30_MS: float = 1000.0 / 30.0
-const GUIDE_60_COLOUR: Color = Color(0.45, 0.9, 0.5, 0.5)
-const GUIDE_30_COLOUR: Color = Color(1.0, 0.7, 0.3, 0.5)
+const GUIDE_60_COLOUR: Color = Color(UiStyle.POSITIVE, 0.6)
+const GUIDE_30_COLOUR: Color = Color(UiStyle.PRIMARY, 0.6)
 
 ## Background and line colours.
-const BACKGROUND_COLOUR: Color = Color(0, 0, 0, 0.35)
-const LINE_COLOUR: Color = Color(1, 1, 1, 0.9)
+const BACKGROUND_COLOUR: Color = Color(UiStyle.INK, 0.5)
+const LINE_COLOUR: Color = UiStyle.SURFACE
 const LINE_WIDTH: float = 1.5
 
 ## Samples come from here (set by the readout).
@@ -32,7 +32,7 @@ var _top_ms: float = MIN_TOP_MS
 
 
 func _init() -> void:
-	custom_minimum_size = GRAPH_SIZE
+	custom_minimum_size = UiStyle.size(GRAPH_SIZE)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 

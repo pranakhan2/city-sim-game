@@ -12,6 +12,10 @@
 ## after another, lights the windows, then drops the title letters in;
 ## [method show_revealed] skips straight to the finished logo. Once a
 ## building is up its smoke and flag keep moving gently (idle animation).
+##
+## Once revealed, everything that stands still is drawn into a texture once
+## (by a second GameLogo in a SubViewport), so the finished logo costs a
+## handful of draw calls a frame instead of well over a hundred.
 ## The look is a "sticker": flat fills with a dark outline, so it reads both
 ## on the dark splash and over the bright 3D menu backdrop.
 class_name GameLogo
@@ -27,9 +31,9 @@ const DESIGN_SIZE: Vector2 = Vector2(760, 360)
 const REVEAL_SECONDS: float = 1.9
 
 # --- Palette (matches ui/theme/theme_builder.gd and PlaceholderArt) ------------
-const OUTLINE_COLOUR: Color = Color(0.17, 0.18, 0.23)
-const TITLE_FILL_COLOUR: Color = Color(1.0, 0.97, 0.9)
-const TITLE_SHADOW_COLOUR: Color = Color(0.17, 0.18, 0.23)
+const OUTLINE_COLOUR: Color = UiStyle.INK
+const TITLE_FILL_COLOUR: Color = UiStyle.SURFACE
+const TITLE_SHADOW_COLOUR: Color = UiStyle.INK
 const GROUND_COLOUR: Color = Color(0.49, 0.75, 0.43)
 const TRUNK_COLOUR: Color = Color(0.45, 0.31, 0.2)
 const TREE_COLOUR: Color = Color(0.3, 0.6, 0.33)
@@ -39,8 +43,8 @@ const ROOF_BLUE_COLOUR: Color = Color(0.36, 0.62, 0.86)
 const DOOR_COLOUR: Color = Color(0.36, 0.24, 0.18)
 const WINDOW_DARK_COLOUR: Color = Color(0.32, 0.36, 0.5)
 const WINDOW_LIT_COLOUR: Color = Color(1.0, 0.84, 0.42)
-const SMOKE_COLOUR: Color = Color(0.97, 0.96, 0.94, 0.85)
-const FLAG_COLOUR: Color = Color(0.96, 0.55, 0.3)
+const SMOKE_COLOUR: Color = Color(0.86, 0.84, 0.88, 0.85)
+const FLAG_COLOUR: Color = UiStyle.ACCENT
 const AWNING_STRIPE_COLOUR: Color = Color(1.0, 0.97, 0.9)
 const CLOCK_FACE_COLOUR: Color = Color(1.0, 0.98, 0.92)
 const HOUSE_PEACH_COLOUR: Color = Color(0.91, 0.66, 0.49)
@@ -132,6 +136,9 @@ const ROOF_PITCH_RATIO: float = 0.48
 ## Clock tower spire height as a share of its width.
 const SPIRE_RATIO: float = 0.95
 
+## Frames to wait before the still picture can be shown.
+const STILL_FRAMES: int = 2
+
 ## Seconds since the reveal started ([constant REVEAL_SECONDS] or more = done).
 var _elapsed: float = REVEAL_SECONDS
 ## Seconds of idle animation (smoke, flag), always running. Copy it from
@@ -139,6 +146,13 @@ var _elapsed: float = REVEAL_SECONDS
 ## this when it hands over to the menu's logo).
 var idle_time: float = 0.0
 var _revealing: bool = false
+## True on the copy that paints the still picture: no smoke, no flag.
+var _paints_still: bool = false
+## Renders the still picture (null until the logo is revealed).
+var _still: SubViewport
+## Canvas size the picture was painted for, and whether it is ready.
+var _still_size: Vector2 = Vector2.ZERO
+var _still_ready: bool = false
 var _title_font: FontVariation
 ## Index of the next window to be drawn this frame (windows light in this order).
 var _window_counter: int = 0
@@ -150,6 +164,7 @@ func _ready() -> void:
 	_title_font.base_font = get_theme_default_font()
 	_title_font.variation_embolden = TITLE_EMBOLDEN
 	resized.connect(queue_redraw)
+	set_process(not _paints_still)
 
 
 func _process(delta: float) -> void:
@@ -161,6 +176,8 @@ func _process(delta: float) -> void:
 			_revealing = false
 			revealed.emit()
 	if is_visible_in_tree():
+		if is_revealed() and _still_size != size:
+			_paint_still()
 		queue_redraw()
 
 
@@ -198,6 +215,10 @@ func _draw() -> void:
 		return
 	var origin: Vector2 = (size - DESIGN_SIZE * design_scale) / 2.0
 	_window_counter = 0
+	if is_revealed() and _still_ready:
+		_draw_moving_parts(origin, design_scale)
+		draw_texture_rect(_still.get_texture(), Rect2(Vector2.ZERO, size), false)
+		return
 	_draw_ground(origin, design_scale)
 	for index: int in SKYLINE.size():
 		var rise: float = _rise_amount(index)
@@ -211,6 +232,48 @@ func _draw() -> void:
 		_draw_piece(int(entry["piece"]) as Piece, entry["size"])
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_title(origin, design_scale)
+
+
+# --- The still picture -------------------------------------------------------------
+
+## Paints the finished logo into a texture at the screen's own resolution.
+## Until it is ready the logo goes on drawing itself shape by shape.
+func _paint_still() -> void:
+	_still_size = size
+	_still_ready = false
+	if size.x < 1.0 or size.y < 1.0:
+		return
+	if _still != null:
+		_still.queue_free()
+	var pixels_per_unit: float = get_viewport().get_final_transform().get_scale().x
+	var painting: SubViewport = SubViewport.new()
+	painting.transparent_bg = true
+	painting.size = Vector2i((size * pixels_per_unit).ceil())
+	painting.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var copy: GameLogo = GameLogo.new()
+	copy._paints_still = true
+	copy.size = size * pixels_per_unit
+	painting.add_child(copy)
+	_still = painting
+	add_child(painting)
+	# Rendered during the next frame, so it can be shown from the one after.
+	for _frame: int in STILL_FRAMES:
+		await get_tree().process_frame
+	_still_ready = _still == painting
+
+
+## What keeps moving once the logo is up; it all sits behind the buildings.
+func _draw_moving_parts(origin: Vector2, design_scale: float) -> void:
+	for entry: Dictionary in SKYLINE:
+		draw_set_transform(origin + Vector2(float(entry["x"]), BASELINE_Y) * design_scale, 0.0, Vector2.ONE * design_scale)
+		var piece_size: Vector2 = entry["size"]
+		match int(entry["piece"]):
+			Piece.HOUSE:
+				var chimney: Rect2 = _chimney_rect(piece_size)
+				_draw_smoke(Vector2(chimney.get_center().x, chimney.position.y))
+			Piece.CLOCK_TOWER:
+				_draw_flag(Vector2(0.0, -piece_size.y - piece_size.x * SPIRE_RATIO))
+	draw_set_transform(Vector2.ZERO)
 
 
 # --- Animation curves -----------------------------------------------------------
@@ -284,8 +347,9 @@ func _draw_house(piece_size: Vector2, wall_colour: Color, roof_colour: Color, ch
 	var roof_height: float = piece_size.x * ROOF_PITCH_RATIO
 	var roof_top: float = -piece_size.y - roof_height
 	if chimney:
-		var chimney_rect: Rect2 = Rect2(half * 0.35, roof_top + roof_height * 0.25, 12.0, roof_height * 0.6)
-		_draw_smoke(Vector2(chimney_rect.get_center().x, chimney_rect.position.y))
+		var chimney_rect: Rect2 = _chimney_rect(piece_size)
+		if not _paints_still:
+			_draw_smoke(Vector2(chimney_rect.get_center().x, chimney_rect.position.y))
 		_box(chimney_rect, ROOF_TILE_COLOUR.darkened(0.15))
 	_box(Rect2(-half, -piece_size.y, piece_size.x, piece_size.y), wall_colour)
 	var overhang: float = 6.0
@@ -296,6 +360,11 @@ func _draw_house(piece_size: Vector2, wall_colour: Color, roof_colour: Color, ch
 	]), roof_colour)
 	_box(Rect2(-half * 0.55 - DOOR_SIZE.x / 2.0, -DOOR_SIZE.y, DOOR_SIZE.x, DOOR_SIZE.y), DOOR_COLOUR)
 	_window(Vector2(half * 0.42, -piece_size.y * 0.55))
+
+
+func _chimney_rect(piece_size: Vector2) -> Rect2:
+	var roof_height: float = piece_size.x * ROOF_PITCH_RATIO
+	return Rect2(piece_size.x / 2.0 * 0.35, -piece_size.y - roof_height * 0.75, 12.0, roof_height * 0.6)
 
 
 ## A flat-roofed block (townhouse, library) with a grid of windows.
@@ -316,7 +385,8 @@ func _draw_flat_roof_block(piece_size: Vector2, wall_colour: Color, windows: Vec
 func _draw_clock_tower(piece_size: Vector2) -> void:
 	var half: float = piece_size.x / 2.0
 	var spire_top: float = -piece_size.y - piece_size.x * SPIRE_RATIO
-	_draw_flag(Vector2(0.0, spire_top))
+	if not _paints_still:
+		_draw_flag(Vector2(0.0, spire_top))
 	_box(Rect2(-half, -piece_size.y, piece_size.x, piece_size.y), TOWER_COLOUR)
 	_poly(PackedVector2Array([
 		Vector2(-half - 5.0, -piece_size.y),

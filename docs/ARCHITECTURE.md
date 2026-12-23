@@ -29,7 +29,8 @@ ui/              HUD, menus, theme, reusable widgets
   onboarding/    Onboarding autoload (first-time guide progress), OnboardingHint (bubble + next-goal chip), NextGoal
   toast/         Toast (brief messages)
   debug/         Debug overlay: DebugOverlay, DebugBugButton, DebugPanel, DebugPerfReadout + sections/ (built-in tabs)
-  widgets/       BottomSheet (holder for panels along the bottom edge), CostRow, LockIcon, SafeArea, MinigameIcon (procedural mini-game badges), GameLogo (procedural logo), ButtonJuice (hover/press scale)
+  style/         The "Paper Town" look: UiStyle (tokens), UiIcons (icon set), UiKit (widget factory), PaperEdge, NeedMeter, ModelThumb - see "UI style"
+  widgets/       BottomSheet (holder for panels along the bottom edge), PaperDialog, ConfirmDialog, Catalogue, ActionBar, WorldTag + WorldTagLayer (name tags and bubbles over the town), CostRow, SafeArea, MinigameIcon (procedural mini-game badges), GameLogo (procedural logo), ButtonJuice (hover/press scale)
 data/            JSON game data (buildings, rewards, levels, resources, minigames, needs, family, home, furniture, onboarding, main_menu, markers, ambient)
 tests/           Headless smoke tests (tests/test_*.gd) + tests/framework/
 tools/           run_tests.sh, screenshot.sh, traffic_sweep.sh, build_theme.gd, build_boot_splash.gd
@@ -262,8 +263,8 @@ Play buildings (`PlaceholderArt.is_play_building`) stand out three ways:
   `draw_badge` / `draw_pin_badge` from any CanvasItem) and baked once per icon
   and state into mipmapped textures. States: playable (bright, bobbing),
   locked (full game: grey + padlock), no road (amber ring + "!" - CityView
-  then draws no separate "!"). Size eases from `pixels_near` to `pixels_far`
-  (UI pixels, `data/markers.json` "marker") with camera distance, so badges
+  then draws no separate "!"). Size eases from `points_near` to `points_far`
+  (points, `data/markers.json` "marker") with camera distance, so badges
   stay readable when zoomed out and never dominate up close. Drawn without
   depth test (over buildings) under all UI. API: `setup(map, rig)`,
   `pick(screen_position) -> Dictionary` (building whose badge is there; `{}`
@@ -374,13 +375,17 @@ town is filled straight away (people already mid-walk), then topped up.
   in the big city (most of it finding building entrances).
 
 ### Hud (`ui/hud/hud.tscn`, `class_name Hud`, CanvasLayer 10)
-Resource chips, level + xp bar, Menu button; updates itself from EventBus.
-- `add_action_button(text, on_pressed: Callable) -> Button` - add buttons to the action group (in the order added), left of the level chip and Menu. When the buttons + level chip + Menu don't fit the screen width (portrait), the level chip and Menu move onto their own row instead of overflowing.
+Top left: level badge (xp ring) and one chip per resource (icon + amount).
+Top right: speaker and menu (upright phones: bottom left). Bottom right, in
+thumb reach: the dock with the scene's own big buttons (Build and Games, or
+City and Decorate), which hides while a bottom panel is open. Updates itself
+from EventBus.
+- `add_action_button(text, icon_name, on_pressed, variation = &"AccentButton") -> Button` - add a button to the dock (in the order added); `set_dock_visible(shown)`, `get_dock_height()`
 - `add_status_control(control)` - append a compact widget to the resource bar (used by the family happiness chip)
 - `get_bottom_edge() -> float` - y of the bar's bottom (it wraps in portrait), for placing panels below it
 - Keeps clear of notches / system bars using `SafeArea.get_insets(viewport)` (`ui/widgets/safe_area.gd`; checked on mobile and full-screen windows, 0 elsewhere)
 - `format_amount(amount) -> String` (static, thousands separators)
-- The level chip shows "Full game: more levels" (with a tooltip) while `GameState.is_at_free_level_cap()`.
+- The level badge's tooltip explains "Full game: more levels" while `GameState.is_at_free_level_cap()`.
 
 #### Family / residents (`family/`)
 The household is a generational life sim built from node-free logic
@@ -487,13 +492,13 @@ needs restored) -> think again / stroll / walk home. Size, walk speed and
 hair follow the life stage (`refresh_look()` after growing up). Extra
 public API: `go_to_event(building)`, `fade_away(on_done)`, `get_slot()`.
 `NeighbourActor` walks between social places, stays a while, shows a name
-tag ("New face" until met, coloured by closeness), and can `hold(seconds)`
+tag (a yellow "New!" until met, then coloured by closeness), and can `hold(seconds)`
 for a resident coming to say hello. Residents and neighbours walk the
 pavements like townsfolk (zebras only, waiting at the kerb for cars) and
-stand on the pavement by a door; neighbours standing within
-`TAG_STACK_RADIUS` of each other stack their name tags (`set_tag_stack`).
+stand on the pavement by a door; `WorldTagLayer` keeps
+the tags of people standing together from covering each other.
 
-UI (`ui/family/`, display only): `MemberCard` (Needs / Life tabs: stage,
+UI (`ui/family/`, display only): `MemberCard` (one compact card: portrait, stage,
 age bar, relationships, People, Grow the family, Move to own place),
 `FamilyPanel` (all residents + People / Family tree / Grow the family),
 `PersonCard` (a neighbour or housemate as seen by the socialising grown-up:
@@ -545,8 +550,8 @@ Needs do not decay indoors (only the open city runs the clock).
   ghost placement with the city's tap-then-confirm model, select ->
   Move / Rotate / Sell), `FurnitureMenu` and `ComfortPanel` (`ui/home/`),
   the reused `MemberCard` (Follow / Send hidden via
-  `set_city_actions_visible(false)`; Care works) and a floating Decorate
-  button. The camera has a fixed angle (`rotate_enabled = false`) with pan
+  `set_city_actions_visible(false)`; Care works) and a Decorate
+  button in the HUD's dock. The camera has a fixed angle (`rotate_enabled = false`) with pan
   and zoom; the room is framed beside the comfort summary (landscape) or
   below it (portrait).
 - Members at home stand next to the furniture that best boosts their
@@ -576,7 +581,7 @@ A light, skippable first-time guide, then a permanent "next goal" chip.
   (`register_target("build_button" | "family_chip", control)`) ignores the
   mouse, and the bubble drops to a one-line header whenever a bottom panel
   needs the room (`set_available_bottom(y)`). Scenes read `get_bottom_edge()`
-  (toasts go below it, `Toast.set_top_offset`), `get_top_inset()` (portrait:
+  (toasts go below it, `Toast.set_area`), `get_top_inset()` (portrait:
   camera top inset) and `get_left_inset()` (landscape: the city frames the
   town to its right). A completed step shows "Done - ... +rewards" the next
   time a hint is on screen (e.g. back from the mini-game); the last step shows
@@ -614,10 +619,11 @@ A light, skippable first-time guide, then a permanent "next goal" chip.
   from `data/main_menu.json` with the family strolling. The menu passes the
   screen area left free by the UI to `frame_area(rect)`; the orbiting camera
   zooms and offsets (`h_offset`/`v_offset`) so the town sits there.
-- Layout: landscape = logo + buttons in a left column over a cream scrim;
-  portrait = logo top, buttons bottom, town between. Primary button is
-  Continue (with `SaveSummary.describe()`) or New Game; secondary buttons
-  use the `SecondaryButton` theme variation and `ButtonJuice`.
+- Layout: landscape = logo + buttons in a left column on a paper sheet;
+  portrait = logo top, buttons bottom, town between (paper with a scalloped
+  edge, `PaperEdge`). Primary button is
+  Continue (with `SaveSummary.describe()`) or New Game; the others are
+  plain buttons.
 - `GameInfo` (`core/game_info.gd`) is the one place that reads the title
   (`application/config/name`) and version (`application/config/version`).
 
@@ -751,8 +757,8 @@ renderer, where draw calls (CPU) cost far more than triangles. Budgets
 at most (now ~105-140, 80-115 of them 3D) and < 150k primitives (now
 ~50-65k); menu backdrop and home similar (3D: ~35 and ~10); placing one
 road or building < a few ms** (now ~2 ms for the view, ~3-4 ms in all, on
-a desktop CPU). The main menu's 2D UI alone is ~215 draw calls - the next
-thing to look at there.
+a desktop CPU). The main menu takes ~75 in all, about
+36 of them 2D UI.
 
 How the city is drawn:
 - **Ground**: one mesh for the whole district (`PlaceholderArt.create_ground`;
@@ -811,19 +817,80 @@ Rules when adding art (placeholder or real models):
 6. Re-run `tools/benchmark_city.sh` and compare with the numbers above
    before and after an art change.
 
-## UI theme
-`ui/theme/main_theme.tres` is the project-wide theme (Project Settings > GUI >
-Theme > Custom), generated from `ui/theme/theme_builder.gd`
-(`godot --headless --path . -s tools/build_theme.gd`). Type variations:
-`HeaderLarge`, `HeaderMedium`, `Caption` (Label), `AccentButton` and
-`SecondaryButton` (cream, dark text; Button). Dialogs: the Window
-`embedded_border` stylebox is the visible frame and grows upwards by
-`title_height` (expand margin) so the title sits inside it.
-Default buttons are ~64 px tall.
+## UI style
+The look is **Paper Town**: cut-paper stickers and shop signs. Warm paper
+panels, a 2 pt ink outline, 8-10 pt corners, hard offset shadows (never
+blurred), tilted yellow title plates, heavy type, outlined-and-filled icons.
+Yellow = the main action, mint = play a mini-game, red text = destructive.
+
+**Points and units.** The style is designed in *points* (1 pt is about one
+CSS pixel: 1/390 of a phone's short side). `UiStyle.density` converts them to
+the canvas's logical units ("UI scale" below), chosen by `density_for()` from
+the screen, never from the Interface size setting - that still scales
+everything afterwards. Convert with `UiStyle.px()` / `pxi()` / `size()`.
+Buttons are `UiStyle.touch()` tall: 44 pt, and never under 48 units.
+
+| Screen (CSS px) | Units per point | Button height | Body text |
+|---|---|---|---|
+| Phone 390x844 | 1.85 | 81 units = 44 CSS px | 15 CSS px |
+| iPad mini 1133x744 | 1.21 | 53 units = 44 CSS px | 15 CSS px |
+| iPad Pro 1366x1024 | 1.07 | 48 units = 45 CSS px | 15 CSS px |
+| Desktop 1920x1080 | 1.07 | 48 units = 46 CSS px | 15.5 CSS px |
+
+**Where things live**
+- `UiStyle` (`ui/style/ui_style.gd`): every colour, text size, gap, radius and
+  the fonts. Four text sizes (SMALL 13, BODY 15, NUMBER 17, TITLE 21 pt) plus
+  DISPLAY 32 for one big number.
+- `ThemeBuilder` (`ui/theme/theme_builder.gd`): turns the tokens into the
+  project theme. `ui/theme/main_theme.tres` is the generated copy for the
+  editor (`godot --headless --path . -s tools/build_theme.gd`); when the game
+  runs, `UiScale` refills the theme for the screen's density. Type variations -
+  buttons: default (secondary), `AccentButton` (primary), `PlayButton`,
+  `DangerButton`, `GhostButton` (icon only, no frame), `TabButton`,
+  `TileButton`; labels: `HeaderLarge`, `HeaderMedium`, `Strong`,
+  `SmallStrong`, `Number`, `BigNumber`, `Caption`, `Overline`; panels:
+  `DialogPanel`, `ChipPanel`, `InsetPanel`. Boxes for custom drawing:
+  `panel_box`, `chip_box`, `bar_box`, `outlined`, `flat`.
+- `UiIcons` (`ui/style/ui_icons.gd`): the icon set, drawn from small vector
+  descriptions and cached as textures. `create_rect("coins", points)`,
+  `get_icon()`, `get_bubble()` (thought bubble), `get_portrait()` (faces).
+  Resource and need icons are named after their id in `data/`.
+- `UiKit` (`ui/style/ui_kit.gd`): ready-made labels, rows, buttons, section
+  headings, progress bars.
+- Bigger pieces: `PaperDialog` (dimmed, titled, scrolls when it must),
+  `ConfirmDialog` (ask before something destructive), `Catalogue` + `ActionBar`
+  (build and furniture menus), `ModelThumb` (a picture of the real 3D model),
+  `NeedMeter`, `BottomSheet`, and for mini-games `MinigameHud` +
+  `MinigameStarMeter`.
+- `WorldTag` + `WorldTagLayer`: names, thought bubbles and warnings over the
+  town. A tag is a Node3D with text and/or icon and a `Priority`. The layer
+  draws them all in screen space; one that would cover a more important tag or
+  a mini-game badge moves up a line, or waits until there is room.
+
+**Rules for a new screen**
+1. No colour, font size or pixel literals: tokens and theme variations only.
+   Sizes of your own layout are named constants *in points*.
+2. One `AccentButton` (or `PlayButton`) per panel; everything else is a plain
+   button. Destructive = `DangerButton` behind a `ConfirmDialog` or second tap.
+3. Never a letter or a word where an icon exists. New icons go in `UiIcons`,
+   with the same outline; icon-only buttons need a tooltip.
+4. Panels hug their content, with a widest size (see "UI scale"); wrap content
+   in a scroll area with `UiKit.shadow_room()` so shadows are not cut off.
+5. Body text needs a contrast of 4.5:1 (`tests/test_paper_ui.gd` checks the
+   token pairs). `PLAY` and `POSITIVE` are fills, not text colours: use
+   `GAIN_TEXT` for green text.
+6. Prefer `StyleBoxFlat` and cached textures to many nodes with their own
+   drawing: they batch into few draw calls.
+7. `data/markers.json` holds the "play" accent used on 3D signs; keep it equal
+   to `UiStyle.PLAY`.
+
+**Another display font**: put a .ttf/.otf in `ui/fonts/` and set
+`UiStyle.DISPLAY_FONT_PATH` to it (`BODY_FONT_PATH` for running text), then
+rebuild the theme. Both are empty now: the engine's built-in font, emboldened.
 
 ## UI scale
-Everything 2D is laid out in **logical units** (a theme button is 67 units
-tall, no touch target is under 48). The `UiScale` autoload decides how many
+Everything 2D is laid out in **logical units** (no touch target is under 48;
+see "UI style" for how the style's points become units). The `UiScale` autoload decides how many
 units the screen gets and sets `Window.content_scale_size` to a canvas of
 the window's own shape, so orientation needs no special case. Fonts are
 rasterised at the final size, so text stays sharp.
@@ -840,22 +907,20 @@ rasterised at the final size, so text stays sharp.
    `MIN_CSS_PER_UNIT`, the shorter side never under `MIN_SHORT_UNITS`. Steps
    that the clamps make equal are skipped by the Settings buttons.
 
-| Screen (CSS px) | Logical canvas | Button height (estimate) |
-|---|---|---|
-| Phone 390x844 | 720x1558 | 6.0 mm |
-| Small phone 667x375 | 1281x720 | 5.7 mm |
-| iPad mini 1133x744 | 1371x900 | 10.6 mm |
-| iPad Pro 12.9" 1366x1024 | 1467x1100 | 12.0 mm |
-| Desktop 1920x1080 | 2003x1127 | 16.3 mm |
+| Screen (CSS px) | Logical canvas |
+|---|---|
+| Phone 390x844 | 720x1558 |
+| Small phone 667x375 | 1281x720 |
+| iPad mini 1133x744 | 1371x900 |
+| iPad Pro 12.9" 1366x1024 | 1467x1100 |
+| Desktop 1920x1080 | 2003x1127 |
 
 The debug panel's **Screen** tab shows all of this live, with a temporary
 extra scale slider.
 
 API: signal `changed`, `is_roomy()` (shorter side has 850+ units: tablets and
 desktops), `get_logical_size()`, `get_device_class()` (a label only; never
-branch layouts on it), `world_label_factor()` (for `Label3D` with
-`fixed_size`, which otherwise ignores the scale), `get_interface_size()` /
-`set_interface_size(index)`.
+branch layouts on it), `get_interface_size()` / `set_interface_size(index)`.
 
 **Writing an adaptive layout**
 - Never assume 1280x720. Read `get_viewport_rect().size`, use containers and
@@ -863,9 +928,8 @@ branch layouts on it), `world_label_factor()` (for `Label3D` with
 - Give every panel a widest size; only upright phones get full width.
 - Panels along the bottom go in a `BottomSheet`
   (`add_panel(panel, max_width_callable)`): centred, safe-area aware.
-- Boards in mini-games grow with the free space. Use
-  `UiScaleRules.play_side_margin()` so columns stay near the board on
-  ultrawides, and keep the top-right corner free for the pause button.
+- Boards in mini-games grow with the free space. `MinigameHud.fit_margins()`
+  keeps columns near the board on ultrawides and the pause button's corner free.
 - Autowrapped labels and flow containers know their height one frame late:
   measure after `await get_tree().process_frame`.
 - A scroll area that may overflow uses `SCROLL_MODE_RESERVE`, so the bar does
@@ -902,6 +966,11 @@ complete template.
 - Continue/Quit: when opened via SceneRouter, returns to the previous scene
   (once - repeat taps during the fade are ignored); when run stand-alone
   (F6), a new round starts. Quit pays nothing.
+- Show title, counters and progress with a `MinigameHud`
+  (`minigames/common/minigame_hud.gd`): `Shape.SIGN` stands beside the board
+  (landscape) or above it (portrait), `Shape.STRIP` is one row along the top.
+  `add_counter(caption, widest_text)`, `add_line(text)`, `meter.set_score()`;
+  `MinigameHud.outlined_label()` for score texts flying over the board.
 - Pure game rules live in a separate plain class (e.g. `match3_board.gd`,
   no nodes) so they can be smoke-tested headlessly.
 - Never touch `GameState` directly.
@@ -916,17 +985,17 @@ documented `_example_entry`.
 ## Data files
 | File | Contents |
 |------|----------|
-| `resources.json` | Resource ids, names, HUD colours/letters, starting purse. |
+| `resources.json` | Resource ids (also their icon names), names, colours, starting purse. |
 | `levels.json` | Cumulative xp per level, `free_level_cap` (3). |
 | `rewards.json` | Reward profiles: 3 grants (1/2/3 stars) each; keys are resource ids + `xp`. |
 | `minigames.json` | Mini-game registry (id, title, description, scene, host_building, reward_profile, requires_full_game). |
 | `buildings.json` | Building catalogue: id, name, category (catalogue tab), cost, build_xp, footprint `[w, d]`, unlock_level, serves `{need: amount}`, hosted_minigame, requires_road, optional buildable / removable, style, colour, height. |
 | `city.json` | District size, bulldoze refund_ratio, catalogue categories (tabs), family_home_building, starting_layout for a new city. |
-| `needs.json` | Needs (id, name, icon_text for bubbles, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
+| `needs.json` | Needs (id - also the icon name -, name, want_text for the card, colour, decay_per_minute), seek_threshold, satisfied_value, visit timing, mood labels, care_actions (id, name, cost, restores), progression (happy xp, satisfy bonus, cooldown, daily cap), behaviour (walk speed, idle/stroll timings, bubble timing). |
 | `family.json` | Residents: `household` (cap, start needs/progress), `genders` (weights, pronouns), `names`, `attraction` chances, `appearance` palettes and elder hair, `traits`, `life_stages` (minutes, ages, scale, walk speed), `relationships` (stages, points, romantic steps and their gates, interactions), `growth` (life-quality multiplier), `children` (requirements, cost, teen chance), `sleeping_places` (beds), `neighbours` (population, social places, timings), `wedding` venues, `keepsake_item`, `menu_strollers`, `legacy` (v1 save migration). |
 | `home.json` | Home interior: room_size, cell_size, sell refund_ratio, comfort rules (base_serves, caps, diminishing_factor, rating_labels) and the starter_set. |
 | `onboarding.json` | First-time guide steps (title, text, speaker, event + building/minigame, highlight, reward, skip_if_built), finish text, next-goal texts and `next_goal_rules.well_served_amount`. |
-| `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
+| `markers.json` | How play buildings stand out: `play_accent_colour`, rooftop `sign` sizes, floating badge `marker` tuning (on-screen size near/far in points, bob, roof gap, tap radius, build-mode alpha, texture size) and per-mini-game `icons` (icon name + colour). |
 | `ambient.json` | Ambient cars and townsfolk: `enabled`, `cast_shadows`, spawn interval, visitor period; per kind population scaling and caps, speeds, lane offset, crossing manners (`crossing_stop_margin`, `crossing_patience_seconds`, `give_up_wait_seconds`), spacing, parking (`parked_share`, `max_parked`, `park_seconds`), styles (`parks`, `turns_round`, `pivot`) and colours; `walkways` (mid-block `crossing_reach_cells`, `crossing_cost`, `pass_offset`, `approach_distance`, `kerb_wait_max_seconds`, `max_parking_bays`). |
 | `furniture.json` | Furniture catalogue: categories (tabs) and items (id, name, category, cost, footprint, unlock_level, boosts {need: points}, style, colour, height). |
 

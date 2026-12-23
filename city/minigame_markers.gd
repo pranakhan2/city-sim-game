@@ -10,7 +10,7 @@
 ##   on play buildings, so there are never two markers on one roof).
 ## Badges are drawn over buildings (no depth test) but under all UI
 ## (CanvasLayers), and keep a readable size at every zoom: the on-screen
-## size eases from "pixels_near" to "pixels_far" (data/markers.json) as
+## size eases from "points_near" to "points_far" (data/markers.json) as
 ## the camera pulls back, rather than shrinking with distance.
 ## In build mode they fade out and stop taking taps; the building being
 ## moved hides its badge. Nothing here is pickable by physics: city.gd
@@ -33,9 +33,9 @@ const BADGE_CENTRE_FRACTION: float = 0.4
 
 ## Fallbacks when data/markers.json lacks a value.
 const DEFAULTS: Dictionary = {
-	"pixels_near": 92.0, "pixels_far": 58.0, "near_distance": 10.0, "far_distance": 70.0,
+	"points_near": 66.0, "points_far": 46.0, "near_distance": 10.0, "far_distance": 70.0,
 	"bob_ratio": 0.09, "bob_hertz": 0.8, "roof_gap": 0.7, "tap_radius_ratio": 0.45,
-	"min_tap_radius_pixels": 30.0, "build_mode_alpha": 0.25, "texture_pixels": 128.0,
+	"min_tap_radius_points": 24.0, "build_mode_alpha": 0.25, "texture_pixels": 128.0,
 }
 
 ## Extra height for pitched roofs and signs above the data "height".
@@ -121,12 +121,27 @@ func pick(screen_position: Vector2) -> Dictionary:
 			continue
 		var centre: Vector2 = camera.unproject_position(marker.sprite.global_position)
 		centre.y -= marker.screen_height * (0.5 - BADGE_CENTRE_FRACTION)
-		var radius: float = maxf(marker.screen_height * _value("tap_radius_ratio"), _value("min_tap_radius_pixels"))
+		var radius: float = maxf(marker.screen_height * _value("tap_radius_ratio"), UiStyle.px(_value("min_tap_radius_points")))
 		var depth: float = camera.global_position.distance_to(marker.sprite.global_position)
 		if centre.distance_to(screen_position) <= radius and depth < best_depth:
 			best_depth = depth
 			best = marker.building
 	return best
+
+
+## Where the visible badges are on the screen (their round part), so name
+## tags can keep clear of them.
+func get_screen_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var camera: Camera3D = _camera_rig.get_camera()
+	for marker: Marker in _markers:
+		if _build_mode or not marker.sprite.visible or camera.is_position_behind(marker.sprite.global_position):
+			continue
+		var centre: Vector2 = camera.unproject_position(marker.sprite.global_position)
+		var side: float = marker.screen_height * MinigameIcon.PIN_BADGE_RADIUS * 2.0
+		centre.y -= marker.screen_height * (0.5 - BADGE_CENTRE_FRACTION)
+		rects.append(Rect2(centre - Vector2.ONE * side / 2.0, Vector2.ONE * side))
+	return rects
 
 
 ## Number of badges (for tools/tests).
@@ -154,11 +169,11 @@ func _process(delta: float) -> void:
 		marker.sprite.scale = Vector3.ONE * world_height
 
 
-## On-screen height (UI pixels) at camera depth [param depth]: big when
+## On-screen height (logical units) at camera depth [param depth]: big when
 ## close, easing to a smaller but still readable size when zoomed out.
 func _screen_height_for(depth: float) -> float:
 	var t: float = clampf(inverse_lerp(_value("near_distance"), _value("far_distance"), depth), 0.0, 1.0)
-	return lerpf(_value("pixels_near"), _value("pixels_far"), smoothstep(0.0, 1.0, t))
+	return UiStyle.px(lerpf(_value("points_near"), _value("points_far"), smoothstep(0.0, 1.0, t)))
 
 
 func _create_marker(building: Dictionary, minigame_id: String) -> Marker:

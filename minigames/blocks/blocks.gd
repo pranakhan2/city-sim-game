@@ -21,42 +21,18 @@ extends MinigameBase
 ## Sandy builder's-yard ground behind everything.
 const BACKGROUND_COLOUR: Color = Color(0.91, 0.84, 0.69)
 
-## Margin around the whole layout.
-const SCREEN_MARGIN: int = 24
-
-## In portrait, room at the top so the shared pause button (top-right) does
-## not cover the HUD.
-const PORTRAIT_TOP_MARGIN: int = 104
-
-## In landscape the tray runs down the right edge; this keeps its top slot
-## clear of the pause button.
-const LANDSCAPE_TRAY_TOP_MARGIN: int = 88
-
-## Gap between the HUD, the board and the tray.
-const LAYOUT_SPACING: int = 20
-
-## Width of the HUD column in landscape.
-const LANDSCAPE_HUD_WIDTH: float = 320.0
+## Gap between the HUD, the board and the tray (points).
+const LAYOUT_GAP: float = 12.0
 
 ## Share of the play area given to the board versus the tray.
 const BOARD_STRETCH_RATIO: float = 3.0
 const TRAY_STRETCH_RATIO: float = 1.0
 
-## Gap between HUD rows.
-const HUD_ROW_SPACING: int = 10
+## Room kept for two lines of streak text (points), so the HUD does not
+## jump when it changes.
+const STREAK_LABEL_MIN_HEIGHT: float = 38.0
 
-## Font size of the big score / placements numbers.
-const BIG_NUMBER_FONT_SIZE: int = 52
-
-## Normal and "few left" colours of the HUD numbers.
-const NUMBER_COLOUR: Color = Color(0.3, 0.2, 0.1)
-const LOW_PLACEMENTS_COLOUR: Color = Color(0.86, 0.36, 0.2)
-
-## Colour of the combo streak line.
-const STREAK_COLOUR: Color = Color(0.85, 0.45, 0.1)
-
-## Room kept for two lines of streak text, so the HUD does not jump when it changes.
-const STREAK_LABEL_MIN_HEIGHT: float = 64.0
+const HOW_TO_TEXT: String = "Fill rows and columns to clear them. Blueprints pay +%d!"
 
 ## "Few placements left" warning starts at this many.
 const LOW_PLACEMENTS_WARNING: int = 5
@@ -74,10 +50,6 @@ const RETURN_TIME: float = 0.18
 ## Score counter roll-up time after each placement.
 const SCORE_ROLL_TIME: float = 0.4
 
-## Scale bump of the placements counter when one is spent, and its time.
-const COUNTER_BUMP_SCALE: float = 1.25
-const COUNTER_BUMP_TIME: float = 0.18
-
 ## Pause after the last placement before the results panel appears, so the
 ## final clear and the "round over" banner can be seen.
 const FINISH_DELAY: float = 1.3
@@ -93,15 +65,14 @@ var _margin: MarginContainer
 var _layout: BoxContainer
 var _play_box: BoxContainer
 var _tray_margin: MarginContainer
-var _hud_panel: PanelContainer
+var _hud: MinigameHud
 var _board_view: BlocksBoardView
 var _tray_view: BlocksTrayView
 var _drag_layer: Control
-var _title_label: Label
 var _score_label: Label
 var _placements_label: Label
+var _how_to_label: Label
 var _streak_label: Label
-var _star_meter: BlocksStarMeter
 var _drag_sprite: BlocksPieceSprite = null
 var _drag_slot: int = -1
 ## Where the dragged piece would land: one origin cell, or empty for "nowhere".
@@ -139,7 +110,7 @@ func _start_game() -> void:
 	_board_view.set_board(_round.board)
 	_tray_view.input_enabled = true
 	_tray_view.set_tray(_round.tray, _usable_slots(), true)
-	_star_meter.setup(get_star_thresholds())
+	_hud.meter.setup(get_star_thresholds())
 	_displayed_score = 0.0
 	_update_placements_label(false)
 	_update_streak_label()
@@ -283,19 +254,16 @@ func _board_cell_in_drag_layer() -> float:
 # --- HUD ---------------------------------------------------------------------------
 
 func _update_score() -> void:
-	_star_meter.set_score(_round.score)
+	_hud.meter.set_score(_round.score)
 	var tween: Tween = create_tween()
 	tween.tween_property(self, "_displayed_score", float(_round.score), SCORE_ROLL_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _update_placements_label(animate: bool) -> void:
 	_placements_label.text = str(_round.placements_left)
-	var low: bool = _round.placements_left <= LOW_PLACEMENTS_WARNING
-	_placements_label.add_theme_color_override("font_color", LOW_PLACEMENTS_COLOUR if low else NUMBER_COLOUR)
+	MinigameHud.set_low(_placements_label, _round.placements_left <= LOW_PLACEMENTS_WARNING)
 	if animate:
-		_placements_label.pivot_offset = _placements_label.size / 2.0
-		_placements_label.scale = Vector2.ONE * COUNTER_BUMP_SCALE
-		create_tween().tween_property(_placements_label, "scale", Vector2.ONE, COUNTER_BUMP_TIME).set_trans(Tween.TRANS_BACK)
+		MinigameHud.bump(_placements_label)
 
 
 func _update_streak_label() -> void:
@@ -328,12 +296,17 @@ func _build_ui() -> void:
 	add_child(_margin)
 
 	_layout = BoxContainer.new()
-	_layout.add_theme_constant_override("separation", LAYOUT_SPACING)
+	_layout.add_theme_constant_override("separation", UiStyle.pxi(LAYOUT_GAP))
 	_margin.add_child(_layout)
-	_layout.add_child(_build_hud())
+	_hud = MinigameHud.new(MinigameHud.Shape.SIGN, _resolved_title(), get_star_thresholds())
+	_score_label = _hud.add_counter("Score", "88,888")
+	_placements_label = _hud.add_counter("Pieces", "88")
+	_how_to_label = _hud.add_line(HOW_TO_TEXT % BlocksTuning.BLUEPRINT_POINTS)
+	_streak_label = _hud.add_line(" ", &"SmallStrong")
+	_layout.add_child(_hud)
 
 	_play_box = BoxContainer.new()
-	_play_box.add_theme_constant_override("separation", LAYOUT_SPACING)
+	_play_box.add_theme_constant_override("separation", UiStyle.pxi(LAYOUT_GAP))
 	_play_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_play_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_layout.add_child(_play_box)
@@ -366,66 +339,6 @@ func _build_ui() -> void:
 	add_child(_drag_layer)
 
 
-func _build_hud() -> Control:
-	_hud_panel = PanelContainer.new()
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", HUD_ROW_SPACING)
-	rows.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hud_panel.add_child(rows)
-
-	_title_label = Label.new()
-	var title: Label = _title_label
-	title.text = display_title if not display_title.is_empty() else "Foundation Fit"
-	title.theme_type_variation = &"HeaderMedium"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(title)
-
-	var counters: HBoxContainer = HBoxContainer.new()
-	counters.alignment = BoxContainer.ALIGNMENT_CENTER
-	counters.add_theme_constant_override("separation", LAYOUT_SPACING * 2)
-	rows.add_child(counters)
-	_score_label = _add_counter(counters, "Score")
-	_placements_label = _add_counter(counters, "Pieces left")
-
-	_star_meter = BlocksStarMeter.new()
-	rows.add_child(_star_meter)
-
-	var thresholds: Array[int] = get_star_thresholds()
-	rows.add_child(_make_caption("More stars at %s and %s" % [Hud.format_amount(thresholds[1]), Hud.format_amount(thresholds[2])]))
-	rows.add_child(_make_caption("Fill rows and columns to clear them. Blueprints pay +%d!" % BlocksTuning.BLUEPRINT_POINTS))
-
-	_streak_label = _make_caption(" ")
-	_streak_label.add_theme_color_override("font_color", STREAK_COLOUR)
-	_streak_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	rows.add_child(_streak_label)
-	return _hud_panel
-
-
-func _make_caption(text: String) -> Label:
-	var caption: Label = Label.new()
-	caption.text = text
-	caption.theme_type_variation = &"Caption"
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return caption
-
-
-## Adds a captioned big-number column to [param parent]; returns the number label.
-func _add_counter(parent: Control, caption_text: String) -> Label:
-	var column: VBoxContainer = VBoxContainer.new()
-	parent.add_child(column)
-	var caption: Label = _make_caption(caption_text)
-	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
-	column.add_child(caption)
-	var number: Label = Label.new()
-	number.text = "0"
-	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	number.add_theme_font_size_override("font_size", BIG_NUMBER_FONT_SIZE)
-	number.add_theme_color_override("font_color", NUMBER_COLOUR)
-	column.add_child(number)
-	return number
-
-
 func _on_board_resized() -> void:
 	# Tray pieces are sized relative to board cells (in the tray's own pixels).
 	var board_to_tray: float = _board_view.get_global_transform().get_scale().x / _tray_view.get_global_transform().get_scale().x
@@ -438,15 +351,9 @@ func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
 	_layout.vertical = portrait
 	_play_box.vertical = portrait
-	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
-	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
-	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
-	_tray_margin.add_theme_constant_override("margin_top", 0 if portrait else LANDSCAPE_TRAY_TOP_MARGIN)
-	# Portrait screens are short on height: the board matters more than the
-	# title, which the pause menu and results panel show anyway.
-	_title_label.visible = not portrait
+	MinigameHud.fit_margins(_margin, size, false)
+	_tray_margin.add_theme_constant_override("margin_top", 0 if portrait else UiStyle.pxi(UiStyle.GAP) + roundi(UiStyle.touch()))
+	_hud.fit(portrait)
+	_how_to_label.visible = UiScale.is_roomy() or not portrait
 	# The narrow landscape column wraps the streak text onto two lines.
-	_streak_label.custom_minimum_size.y = 0.0 if portrait else STREAK_LABEL_MIN_HEIGHT
-	_hud_panel.custom_minimum_size = Vector2(0.0, 0.0) if portrait else Vector2(LANDSCAPE_HUD_WIDTH, 0.0)
-	_hud_panel.size_flags_vertical = Control.SIZE_FILL if portrait else Control.SIZE_SHRINK_CENTER
+	_streak_label.custom_minimum_size.y = 0.0 if portrait else UiStyle.px(STREAK_LABEL_MIN_HEIGHT)

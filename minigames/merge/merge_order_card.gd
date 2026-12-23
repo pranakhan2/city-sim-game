@@ -1,6 +1,6 @@
 ## One customer order card on the Tinker Bench order board (visual + taps).
 ##
-## Shows the wanted item (icon, name, tier badge), the points it pays and a
+## Shows the wanted item (picture, name), the points it pays and a
 ## patience bar that drains; while empty it reads "Next customer...".
 ## The game (merge.gd) feeds it from [MergeRound] every frame via
 ## [method show_order]. Players deliver by dragging a matching item onto the
@@ -14,37 +14,36 @@ extends Control
 ## The card was pressed (tap-to-deliver).
 signal pressed(slot: int)
 
-## Smallest card size (comfortably above the 48 px touch minimum).
-const MIN_CARD_SIZE: Vector2 = Vector2(190.0, 112.0)
+## Smallest card size (points; taller than a touch target).
+const MIN_CARD_SIZE: Vector2 = Vector2(104.0, 62.0)
+const ROOMY_CARD_SIZE: Vector2 = Vector2(104.0, 84.0)
 
-## Inner padding.
-const PADDING: float = 12.0
+## Inner padding (points).
+const PADDING: float = 7.0
 
 ## Card colours.
-const CARD_COLOUR: Color = Color(1.0, 0.97, 0.9)
-const CARD_BORDER_COLOUR: Color = Color(0.55, 0.4, 0.28)
-const EMPTY_CARD_COLOUR: Color = Color(0.93, 0.88, 0.8, 0.7)
+const CARD_COLOUR: Color = UiStyle.SURFACE
+const CARD_BORDER_COLOUR: Color = UiStyle.INK
+const EMPTY_CARD_COLOUR: Color = UiStyle.SURFACE_ALT
 
 ## Border while a matching item hovers over the card or the hint pulses it.
-const GLOW_COLOUR: Color = Color(0.0, 0.62, 0.45)
+const GLOW_COLOUR: Color = UiStyle.POSITIVE
 
-## Border thickness normally / when glowing, and the corner radius.
-const BORDER_WIDTH: int = 3
-const GLOW_BORDER_WIDTH: int = 7
-const CORNER_RADIUS: int = 14
+## Extra border thickness when glowing (points).
+const GLOW_EXTRA: float = 2.0
 
-## Text colours and sizes.
-const TEXT_COLOUR: Color = Color(0.3, 0.2, 0.13)
-const POINTS_COLOUR: Color = Color(0.0, 0.45, 0.7)
-const MUTED_TEXT_COLOUR: Color = Color(0.55, 0.48, 0.42)
-const NAME_FONT_SIZE: int = 24
-const POINTS_FONT_SIZE: int = 30
+## Colour of the reward line.
+const POINTS_COLOUR: Color = UiStyle.GAIN_TEXT
 
-## Patience bar height and its colours (full -> nearly gone).
-const PATIENCE_BAR_HEIGHT: float = 10.0
-const PATIENCE_TRACK_COLOUR: Color = Color(0.85, 0.8, 0.72)
-const PATIENCE_FULL_COLOUR: Color = Color(0.0, 0.62, 0.45)
-const PATIENCE_LOW_COLOUR: Color = Color(0.84, 0.37, 0.0)
+## Widest the picture gets, as a share of the card, and half the gap
+## between the two lines of text (points).
+const MAX_ICON_SHARE: float = 0.38
+const TEXT_LINE_GAP: float = 1.0
+
+## Patience bar height (points) and its colours (full -> nearly gone).
+const PATIENCE_BAR_HEIGHT: float = 9.0
+const PATIENCE_FULL_COLOUR: Color = UiStyle.POSITIVE
+const PATIENCE_LOW_COLOUR: Color = UiStyle.NEGATIVE
 
 ## Below this patience the bar turns to the low colour and the card wobbles.
 const LOW_PATIENCE_RATIO: float = 0.25
@@ -87,13 +86,14 @@ var _patience: float = 0.0
 var _flash_text: String = ""
 var _flash_left: float = 0.0
 var _wobble_time: float = 0.0
-var _card_style: StyleBoxFlat = StyleBoxFlat.new()
+var _card_style: StyleBoxFlat = ThemeBuilder.outlined(CARD_COLOUR, UiStyle.BUTTON_RADIUS, UiStyle.SHADOW)
+var _track_style: StyleBoxFlat = ThemeBuilder.bar_box(UiStyle.TRACK)
+var _patience_style: StyleBoxFlat = ThemeBuilder.bar_box(PATIENCE_FULL_COLOUR)
 
 
 func _init() -> void:
-	custom_minimum_size = MIN_CARD_SIZE
+	custom_minimum_size = UiStyle.size(ROOMY_CARD_SIZE if UiScale.is_roomy() else MIN_CARD_SIZE)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_card_style.set_corner_radius_all(CORNER_RADIUS)
 	resized.connect(func() -> void: pivot_offset = size / 2.0)
 
 
@@ -158,38 +158,52 @@ func _draw() -> void:
 	var glowing: bool = (drop_glow or hint_glow) and _tier > 0
 	_card_style.bg_color = CARD_COLOUR if _tier > 0 else EMPTY_CARD_COLOUR
 	_card_style.border_color = GLOW_COLOUR if glowing else CARD_BORDER_COLOUR
-	_card_style.set_border_width_all(GLOW_BORDER_WIDTH if glowing else BORDER_WIDTH)
+	_card_style.set_border_width_all(UiStyle.pxi(UiStyle.BORDER + (GLOW_EXTRA if glowing else 0.0)))
 	draw_style_box(_card_style, rect)
-	var font: Font = get_theme_default_font()
 	if _flash_left > 0.0:
-		_draw_centred_text(font, _flash_text, POINTS_FONT_SIZE, TEXT_COLOUR)
+		_draw_centred_text(_flash_text, UiStyle.BODY, UiStyle.INK)
 		return
 	if _tier == 0:
-		_draw_centred_text(font, WAITING_TEXT, NAME_FONT_SIZE, MUTED_TEXT_COLOUR)
+		_draw_centred_text(WAITING_TEXT, UiStyle.SMALL, UiStyle.MUTED)
 		return
-	var content_height: float = size.y - PADDING * 3.0 - PATIENCE_BAR_HEIGHT
-	var icon_radius: float = content_height / 2.0
-	var icon_centre: Vector2 = Vector2(PADDING + icon_radius, PADDING + icon_radius)
-	MergeItemArt.draw_item(self, _tier, icon_centre, icon_radius)
-	var text_left: float = PADDING * 2.0 + icon_radius * 2.0
-	var text_width: float = size.x - text_left - PADDING
-	draw_string(font, Vector2(text_left, PADDING + content_height * 0.4), MergeTuning.TIER_NAMES[_tier],
-			HORIZONTAL_ALIGNMENT_LEFT, text_width, NAME_FONT_SIZE, TEXT_COLOUR)
-	draw_string(font, Vector2(text_left, PADDING + content_height * 0.95), "+%d" % _points,
-			HORIZONTAL_ALIGNMENT_LEFT, text_width, POINTS_FONT_SIZE, POINTS_COLOUR)
+	var padding: float = UiStyle.px(PADDING)
+	var content_height: float = size.y - padding * 3.0 - UiStyle.px(PATIENCE_BAR_HEIGHT)
+	# On narrow cards the picture gives way so the name still fits.
+	var icon_radius: float = minf(content_height, size.x * MAX_ICON_SHARE) / 2.0
+	MergeItemArt.draw_item(self, _tier, Vector2(padding + icon_radius, padding + content_height / 2.0), icon_radius)
+	var text_left: float = padding * 1.5 + icon_radius * 2.0
+	var text_width: float = size.x - text_left - padding / 2.0
+	var middle: float = padding + content_height / 2.0
+	_draw_line(MergeTuning.TIER_NAMES[_tier], Vector2(text_left, middle - UiStyle.px(TEXT_LINE_GAP)), text_width, UiStyle.SMALL, UiStyle.INK)
+	_draw_line("+%d" % _points, Vector2(text_left, middle + UiStyle.px(UiStyle.NUMBER)), text_width, UiStyle.NUMBER, POINTS_COLOUR)
 	_draw_patience_bar()
 
 
+## One line of text from [param at] (its baseline), shrunk to fit [param width].
+func _draw_line(text: String, at: Vector2, width: float, points: int, colour: Color) -> void:
+	var font: Font = UiStyle.font(UiStyle.Cut.STRONG)
+	var font_size: int = UiStyle.pxi(points)
+	var wanted: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	if wanted > width:
+		font_size = floori(font_size * width / wanted)
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, colour)
+
+
 func _draw_patience_bar() -> void:
-	var bar: Rect2 = Rect2(PADDING, size.y - PADDING - PATIENCE_BAR_HEIGHT, size.x - PADDING * 2.0, PATIENCE_BAR_HEIGHT)
-	draw_rect(bar, PATIENCE_TRACK_COLOUR)
-	var colour: Color = PATIENCE_LOW_COLOUR if _patience < LOW_PATIENCE_RATIO else PATIENCE_FULL_COLOUR
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * _patience, bar.size.y)), colour)
+	var padding: float = UiStyle.px(PADDING)
+	var height: float = UiStyle.px(PATIENCE_BAR_HEIGHT)
+	var bar: Rect2 = Rect2(padding, size.y - padding - height, size.x - padding * 2.0, height)
+	draw_style_box(_track_style, bar)
+	_patience_style.bg_color = PATIENCE_LOW_COLOUR if _patience < LOW_PATIENCE_RATIO else PATIENCE_FULL_COLOUR
+	draw_style_box(_patience_style, Rect2(bar.position, Vector2(maxf(bar.size.x * _patience, height), height)))
 
 
-func _draw_centred_text(font: Font, text: String, font_size: int, colour: Color) -> void:
-	var baseline_y: float = size.y / 2.0 + font.get_ascent(font_size) / 2.0 - font.get_descent(font_size) / 2.0
-	draw_string(font, Vector2(0.0, baseline_y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, colour)
+func _draw_centred_text(text: String, points: int, colour: Color) -> void:
+	var font: Font = UiStyle.font(UiStyle.Cut.STRONG)
+	var font_size: int = UiStyle.pxi(points)
+	var text_width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var baseline: float = (size.y + font.get_ascent(font_size) - font.get_descent(font_size)) / 2.0
+	draw_string(font, Vector2((size.x - text_width) / 2.0, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, colour)
 
 
 func _flash(text: String) -> void:

@@ -9,17 +9,11 @@ extends MinigameBase
 ## Scores for 1, 2 and 3 stars.
 const STAR_THRESHOLDS: Array[int] = [0, 300, 500]
 
-## Size of the tap target.
-const TAP_BUTTON_SIZE: Vector2 = Vector2(320, 320)
-
-## Font size of the timer/score readout.
-const READOUT_FONT_SIZE: int = 40
+## Size of the tap target (points).
+const TAP_BUTTON_SIZE: Vector2 = Vector2(180.0, 180.0)
 
 ## Warm paper colour behind the game.
 const BACKGROUND_COLOUR: Color = Color(0.93, 0.89, 0.8)
-
-## Dark text colour that reads well on the background.
-const READOUT_COLOUR: Color = Color(0.2, 0.2, 0.25)
 
 var _rules: TapRushRules = TapRushRules.new()
 var _readout: Label
@@ -59,23 +53,18 @@ func _build_ui() -> void:
 	background.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 
-	var column: VBoxContainer = VBoxContainer.new()
+	var column: VBoxContainer = UiKit.column()
 	column.set_anchors_preset(Control.PRESET_CENTER)
 	column.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	column.grow_vertical = Control.GROW_DIRECTION_BOTH
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(column)
 
-	_readout = Label.new()
-	_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_readout.add_theme_font_size_override("font_size", READOUT_FONT_SIZE)
-	_readout.add_theme_color_override("font_color", READOUT_COLOUR)
+	_readout = UiKit.centred("", &"HeaderMedium")
 	column.add_child(_readout)
 
-	_tap_button = Button.new()
-	_tap_button.text = "TAP!"
-	_tap_button.custom_minimum_size = TAP_BUTTON_SIZE
-	_tap_button.theme_type_variation = &"AccentButton"
+	_tap_button = UiKit.button("TAP!", &"PlayButton")
+	_tap_button.custom_minimum_size = UiStyle.size(TAP_BUTTON_SIZE)
 	_tap_button.pressed.connect(_on_tap)
 	column.add_child(_tap_button)
 

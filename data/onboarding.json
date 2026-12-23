@@ -75,7 +75,7 @@
 			"id": "meet",
 			"speaker": "lead",
 			"title": "Meet a neighbour",
-			"text": "Neighbours stroll between the café and other friendly places. Tap someone with a 'New face' tag and choose Say hello - or send me into the café while they're there.",
+			"text": "Neighbours stroll between the café and other friendly places. Tap someone with a yellow 'New!' tag and choose Say hello - or send me into the café while they're there.",
 			"event": "resident_met",
 			"reward": {
 				"supplies": 6,

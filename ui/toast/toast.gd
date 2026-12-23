@@ -10,18 +10,21 @@ extends CanvasLayer
 const TOAST_LAYER: int = 20
 
 ## Distance from the top of the screen until [method set_area] is called
-## (clears a HUD bar on two rows).
-const TOP_OFFSET: float = 185.0
+## (points; clears a HUD row that wrapped).
+const TOP_OFFSET: float = 100.0
 
 ## Seconds a message stays fully visible, and fade in/out time.
 const HOLD_SECONDS: float = 2.2
 const FADE_SECONDS: float = 0.25
 
-## Messages longer than this many pixels (or than the space there is) wrap.
-const MAX_WIDTH: float = 620.0
+## Messages longer than this many points (or than the space there is) wrap.
+const MAX_WIDTH: float = 420.0
 
-## Gap kept on both sides of a message, including the panel's padding.
-const SIDE_ROOM: float = 80.0
+## Gap kept on both sides of a message, including the panel's padding (points).
+const SIDE_ROOM: float = 48.0
+
+## Padding of the paper strip around the text (points).
+const PADDING: Vector2 = Vector2(16.0, 9.0)
 
 ## Most messages kept waiting; older extras are dropped so a burst of
 ## failures never backs up for ages.
@@ -38,27 +41,28 @@ func _ready() -> void:
 	layer = TOAST_LAYER
 	var column: VBoxContainer = VBoxContainer.new()
 	column.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	column.offset_top = TOP_OFFSET
+	column.offset_top = UiStyle.px(TOP_OFFSET)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
 	_column = column
 	_panel = PanelContainer.new()
+	_panel.add_theme_stylebox_override(&"panel", ThemeBuilder.chip_box(PADDING))
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_panel.modulate.a = 0.0
 	column.add_child(_panel)
-	_label = Label.new()
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label = UiKit.centred("", &"Strong")
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label.custom_minimum_size.x = MAX_WIDTH / 2.0
 	_panel.add_child(_label)
 
 
-## Shows messages below [param top] and centred in the space right of
-## [param left], e.g. under the HUD and beside the onboarding hint.
-func set_area(top: float, left: float = 0.0) -> void:
+## Shows messages below [param top], centred in the space right of
+## [param left] and clear of [param right_inset] at the right edge, e.g. under
+## the HUD, beside the onboarding hint and an open list.
+func set_area(top: float, left: float = 0.0, right_inset: float = 0.0) -> void:
 	_column.offset_top = top
 	_column.offset_left = left
+	_column.offset_right = -right_inset
 
 
 ## Queues [param text] to be shown for a couple of seconds.
@@ -78,8 +82,8 @@ func _show_next() -> void:
 	_label.text = _queue[0]
 	_queue.remove_at(0)
 	# Width: as wide as the text needs, but wrap long messages.
-	var text_width: float = _label.get_theme_font("font").get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _label.get_theme_font_size("font_size")).x
-	_label.custom_minimum_size.x = minf(text_width, minf(MAX_WIDTH, _column.size.x - SIDE_ROOM))
+	var text_width: float = 1.0 + _label.get_theme_font("font").get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _label.get_theme_font_size("font_size")).x
+	_label.custom_minimum_size.x = minf(text_width, minf(UiStyle.px(MAX_WIDTH), _column.size.x - UiStyle.px(SIDE_ROOM)))
 	var tween: Tween = create_tween()
 	tween.tween_property(_panel, "modulate:a", 1.0, FADE_SECONDS)
 	tween.tween_interval(HOLD_SECONDS)

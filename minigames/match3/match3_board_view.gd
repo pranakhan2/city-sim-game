@@ -46,34 +46,28 @@ const EDGE_DRAG_REACH_CELLS: float = 0.1
 const DRAG_RETURN_TIME: float = 0.1
 
 ## Rounded frame drawn around the board.
-const FRAME_COLOUR: Color = Color(0.55, 0.36, 0.24)
+const FRAME_COLOUR: Color = UiStyle.INK
 
 ## Frame thickness (screen pixels).
-const FRAME_WIDTH: float = 10.0
+const FRAME_WIDTH: float = 5.0
 
 ## Frame corner radius (screen pixels).
-const FRAME_CORNER_RADIUS: int = 18
+const FRAME_CORNER_RADIUS: int = 10
 
 ## Checkerboard cell colours (light / dark), like a café tablecloth.
-const CELL_LIGHT_COLOUR: Color = Color(0.99, 0.95, 0.88)
-const CELL_DARK_COLOUR: Color = Color(0.95, 0.88, 0.78)
+const CELL_LIGHT_COLOUR: Color = UiStyle.CELL_A
+const CELL_DARK_COLOUR: Color = UiStyle.CELL_B
 
 ## Highlight under the selected treat.
 const SELECTION_COLOUR: Color = Color(1.0, 0.75, 0.3, 0.75)
 
-## Score popup text colour and outline.
-const POPUP_COLOUR: Color = Color(1.0, 1.0, 1.0)
-const POPUP_OUTLINE_COLOUR: Color = Color(0.45, 0.22, 0.1)
-
 ## Score popup font size (board units) and outline thickness.
 const POPUP_FONT_SIZE: int = 44
-const POPUP_OUTLINE_SIZE: int = 12
-
 ## Banner (combo / shuffle) font size (board units).
 const BANNER_FONT_SIZE: int = 80
 
 ## Banner text colour.
-const BANNER_COLOUR: Color = Color(1.0, 0.86, 0.3)
+const BANNER_COLOUR: Color = UiStyle.PRIMARY
 
 # --- Animation timings (seconds) ---------------------------------------------
 
@@ -267,7 +261,7 @@ func animate_shuffle(moves: Array[Dictionary]) -> void:
 ## Shows a big centred message that pops in, holds and fades
 ## (combo callouts, shuffle notice). Does not block.
 func show_banner(text: String) -> void:
-	var banner: Label = _make_outlined_label(text, BANNER_FONT_SIZE, BANNER_COLOUR)
+	var banner: Label = MinigameHud.outlined_label(text, BANNER_FONT_SIZE, BANNER_COLOUR)
 	var board_size: Vector2 = Vector2(_columns, _rows) * CELL_SIZE
 	banner.size = Vector2(board_size.x, BANNER_FONT_SIZE * 2.0)
 	banner.position = Vector2(0.0, board_size.y / 2.0 - banner.size.y / 2.0)
@@ -659,7 +653,7 @@ func _show_score_popup(cleared: Array[Dictionary], points: int) -> void:
 	for record: Dictionary in cleared:
 		middle += _cell_centre(record["cell"])
 	middle /= float(cleared.size())
-	var popup: Label = _make_outlined_label("+%d" % points, POPUP_FONT_SIZE, POPUP_COLOUR)
+	var popup: Label = MinigameHud.outlined_label("+%d" % points, POPUP_FONT_SIZE)
 	popup.size = Vector2(CELL_SIZE * 3.0, POPUP_FONT_SIZE * 1.5)
 	popup.position = middle - popup.size / 2.0
 	_effects_layer.add_child(popup)
@@ -700,16 +694,3 @@ func _tween_fall(tween: Tween, view: Match3PieceView, to_cell: Vector2i, distanc
 	# A little squash on landing sells the weight of the treat.
 	tween.tween_property(view, "scale", LAND_SQUASH_SCALE, LAND_SQUASH_TIME).set_delay(fall_time)
 	tween.tween_property(view, "scale", Vector2.ONE, LAND_SQUASH_TIME).set_delay(fall_time + LAND_SQUASH_TIME)
-
-
-func _make_outlined_label(text: String, font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", colour)
-	label.add_theme_color_override("font_outline_color", POPUP_OUTLINE_COLOUR)
-	label.add_theme_constant_override("outline_size", POPUP_OUTLINE_SIZE)
-	return label

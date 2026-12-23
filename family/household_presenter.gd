@@ -14,12 +14,13 @@ extends RefCounted
 ## Life line on member cards: "Adult, 34  ·  she/her".
 const LIFE_LINE: String = "%s, %d  ·  %s"
 const TITLE_TRAIT: String = "%s: %s"
-const RELATION_LINE: String = "%s - %s"
 const PARENTS_LINE: String = "Parents: %s"
 const PARENT_LINE: String = "Parent: %s"
 const CHILDREN_LINE: String = "Children: %s"
 const NO_RELATIONS: String = "{name} hasn't met anyone in town yet."
-const NEIGHBOUR_SUBTITLE: String = "%s  ·  %s  ·  %s"
+const NEIGHBOUR_SUBTITLE: String = "%s  ·  %s"
+## Interaction id (data/family.json) -> icon.
+const INTERACTION_ICONS: Dictionary = {"chat": "chat", "gift": "gift", "hang_out": "fun", "date": "heart"}
 const WITH_TEXT: String = "With: %s"
 const PEOPLE_TITLE: String = "%s's people"
 const AT_PLACE: String = "at the %s"
@@ -82,6 +83,9 @@ const STAGE_TOASTS: Dictionary = {
 	"dating": "{name} and {other_name} are dating!",
 	"partner": "{name} and {other_name} are partners",
 }
+## Portraits of those who left or passed away: faded clothes, silver hair.
+const MEMORIAL_FADE: float = 0.4
+const MEMORIAL_HAIR: Color = Color("#c9c6cf")
 const NAME_SEPARATOR: String = ", "
 const LAST_NAME_SEPARATOR: String = " and "
 
@@ -121,7 +125,34 @@ func life_line(resident: Resident) -> String:
 	return LIFE_LINE % [_life.stages.get_stage_name(resident.stage), _life.stages.get_age_years(resident), resident.get_pronoun_label()]
 
 
-## Relationship and family lines for the member card's Life tab.
+## The portrait of [param resident], with their hair as it is at their age.
+func portrait(resident: Resident) -> Texture2D:
+	return UiIcons.get_portrait(resident.colour, _life.stages.get_display_hair(resident), resident.has_long_hair())
+
+
+## Everyone [param resident] knows, closest first, for the member card:
+## [code]{"id", "name", "stage", "closeness": hearts 0..5, "portrait"}[/code].
+func relationship_rows(resident: Resident) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var mine: Dictionary = _life.household.get_relationships_of(resident.id)
+	for other_id: Variant in mine:
+		var other: Resident = _life.household.get_person(String(other_id))
+		if other == null:
+			continue
+		var stage: String = String(Dictionary(mine[other_id]).get("stage", ""))
+		rows.append({"id": other.id, "name": other.first_name, "stage": _life.relationships.get_stage_name(stage),
+			"closeness": closeness(stage), "portrait": portrait(other)})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["closeness"]) > int(b["closeness"]))
+	return rows
+
+
+## Hearts (0 to 5) for relationship stage [param stage].
+func closeness(stage: String) -> int:
+	return clampi(_life.relationships.get_stage_index(stage), 0, UiKit.MAX_HEARTS)
+
+
+## Family lines for the member card (parents, children), or a note that
+## they know nobody yet. Relationships are in [method relationship_rows].
 func life_details(resident: Resident) -> PackedStringArray:
 	var household: Household = _life.household
 	var lines: PackedStringArray = []
@@ -135,17 +166,7 @@ func life_details(resident: Resident) -> PackedStringArray:
 	var children: PackedStringArray = household.get_child_names(resident.id)
 	if not children.is_empty():
 		lines.append(CHILDREN_LINE % join_names(children))
-	var mine: Dictionary = household.get_relationships_of(resident.id)
-	var entries: Array[Dictionary] = []
-	for other_id: Variant in mine:
-		var other: Resident = household.get_person(String(other_id))
-		if other != null:
-			entries.append({"name": other.first_name, "stage": String(Dictionary(mine[other_id]).get("stage", ""))})
-	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return _life.relationships.get_stage_index(a["stage"]) > _life.relationships.get_stage_index(b["stage"]))
-	for entry: Dictionary in entries:
-		lines.append(RELATION_LINE % [entry["name"], _life.relationships.get_stage_name(entry["stage"])])
-	if entries.is_empty() and _life.stages.is_adult_stage(resident.stage):
+	if household.get_relationships_of(resident.id).is_empty() and _life.stages.is_adult_stage(resident.stage):
 		lines.append(resident.fill_text(NO_RELATIONS))
 	return lines
 
@@ -170,8 +191,9 @@ func panel_rows() -> Array[Dictionary]:
 		rows.append({
 			"id": member.id,
 			"name": ROW_NAME % [member.first_name, _life.stages.get_age_years(member)],
-			"colour": member.colour,
+			"portrait": portrait(member),
 			"mood": _logic.member_mood(member.needs),
+			"lowest_need": lowest,
 			"lowest_need_name": _logic.get_need_name(lowest),
 			"lowest_value": float(member.needs.get(lowest, 0.0)),
 		})
@@ -195,6 +217,7 @@ func person_card_data(actor: Resident, other: Resident, context: LifeContext, wh
 		interactions.append({
 			"id": interaction.get("id", ""),
 			"name": interaction.get("name", ""),
+			"icon": String(INTERACTION_ICONS.get(interaction.get("id", ""), "chat")),
 			"cost": interaction.get("cost", {}),
 			"enabled": left <= 0.0 and Economy.can_afford(interaction.get("cost", {})),
 			"note": COOLDOWN_NOTE % ceili(left) if left > 0.0 else "",
@@ -205,8 +228,10 @@ func person_card_data(actor: Resident, other: Resident, context: LifeContext, wh
 	var state: String = String(status.get("state", ""))
 	return {
 		"title": other.get_full_name(),
-		"subtitle": NEIGHBOUR_SUBTITLE % [other.get_pronoun_label(), TITLE_TRAIT % [other.trait_name, other.trait_description], where],
-		"colour": other.colour,
+		"subtitle": NEIGHBOUR_SUBTITLE % [other.get_pronoun_label(), where],
+		"trait": member_trait(other),
+		"portrait": portrait(other),
+		"closeness": closeness(String(status.get("stage", ""))) if met else 0,
 		"actor_text": WITH_TEXT % actor.first_name,
 		"actor_switchable": switchable,
 		"stage_name": String(status.get("stage_name", "")),
@@ -236,10 +261,11 @@ func people_rows(actor: Resident, context: LifeContext, where_by_id: Dictionary)
 		if status.is_empty() or (status.get("state") == RelationshipRules.STATE_NOT_MET and _life.household.is_member(other.id)):
 			continue
 		if status.get("state") == RelationshipRules.STATE_NOT_MET:
-			new_faces.append({"id": other.id, "name": other.first_name, "colour": other.colour, "where": String(where_by_id.get(other.id, OUT_AND_ABOUT))})
+			new_faces.append({"id": other.id, "name": other.first_name, "portrait": portrait(other), "where": String(where_by_id.get(other.id, OUT_AND_ABOUT))})
 		else:
-			known.append({"id": other.id, "name": other.first_name, "colour": other.colour,
+			known.append({"id": other.id, "name": other.first_name, "portrait": portrait(other),
 				"stage_name": status.get("stage_name", ""), "progress": status.get("progress", 0.0),
+				"closeness": closeness(String(status.get("stage", ""))),
 				"stage_index": _life.relationships.get_stage_index(String(status.get("stage", ""))),
 				"hint": status.get("hint", "")})
 	known.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["stage_index"]) > int(b["stage_index"]))
@@ -385,14 +411,14 @@ func tree_generations() -> Array[Dictionary]:
 		_append_ties(parts, Array(entry.get("partner_names", [])), Array(entry.get("child_names", [])), Array(entry.get("parents", [])))
 		_add_to_generation(by_generation, int(entry.get("generation", 1)), {
 			"name": "%s %s" % [entry.get("name", ""), entry.get("surname", "")],
-			"colour": Color.from_string(String(entry.get("colour", "")), Color.GRAY),
+			"portrait": _memorial_portrait(entry),
 			"line": TREE_SEPARATOR.join(parts), "memorial": memorial})
 		seen[entry_id] = true
 	for member: Resident in household.members:
 		var parts: PackedStringArray = [TREE_AT_HOME]
 		var partner_id: String = household.get_partner_id(member.id, _life.relationships.get_stage_ids(), _life.relationships.partner_stage)
 		_append_ties(parts, [household.get_name_of(partner_id)] if not partner_id.is_empty() else [], Array(household.get_child_names(member.id)), member.parent_ids)
-		_add_to_generation(by_generation, member.generation, {"name": member.get_full_name(), "colour": member.colour,
+		_add_to_generation(by_generation, member.generation, {"name": member.get_full_name(), "portrait": portrait(member),
 			"line": TREE_SEPARATOR.join(parts), "memorial": false})
 	var numbers: Array = by_generation.keys()
 	numbers.sort()
@@ -425,7 +451,7 @@ func _add_to_generation(by_generation: Dictionary, number: int, person: Dictiona
 # --- Moments and toasts -----------------------------------------------------------------------
 
 ## The moment card for [param event] ({} when it is a toast or nothing):
-## [code]{"kind", "title", "text", "button", "colours": Array[Color]}[/code].
+## [code]{"kind", "title", "text", "button", "portraits": Array[Texture2D]}[/code].
 ## [param place] names where it happens (the wedding venue).
 func moment_for(event: Dictionary, place: String = "", keepsake_given: bool = false) -> Dictionary:
 	var household: Household = _life.household
@@ -445,16 +471,16 @@ func moment_for(event: Dictionary, place: String = "", keepsake_given: bool = fa
 			if person == null:
 				return {}
 			var parent_names: PackedStringArray = []
-			var colours: Array[Color] = []
+			var portraits: Array[Texture2D] = []
 			for parent_id: Variant in event.get("parent_ids", []):
 				parent_names.append(household.get_name_of(String(parent_id)))
 				var parent: Resident = household.get_person(String(parent_id))
 				if parent != null:
-					colours.append(parent.colour)
-			colours.append(person.colour)
+					portraits.append(portrait(parent))
+			portraits.append(portrait(person))
 			var text: String = CHILD_ADOPTED_TEXT if event.get("route") == HouseholdRules.ROUTE_ADOPT else CHILD_BORN_TEXT
 			var moment: Dictionary = _moment(MomentCard.KIND_CHILD, person, null, CHILD_TITLE, text, CHILD_BUTTON, {"parents": join_names(parent_names)})
-			moment["colours"] = colours
+			moment["portraits"] = portraits
 			return moment
 		HouseholdLife.EVENT_GREW_UP:
 			if person == null:
@@ -469,7 +495,7 @@ func moment_for(event: Dictionary, place: String = "", keepsake_given: bool = fa
 			fields["age"] = int(memorial.get("age", 0))
 			fields["keepsake"] = FAREWELL_KEEPSAKE if keepsake_given else ""
 			return {"kind": MomentCard.KIND_FAREWELL, "title": FAREWELL_TITLE.format(fields), "text": FAREWELL_TEXT.format(fields),
-				"button": FAREWELL_BUTTON.format(fields), "colours": [Color.from_string(String(memorial.get("colour", "")), Color.GRAY)] as Array[Color]}
+				"button": FAREWELL_BUTTON.format(fields), "portraits": [_memorial_portrait(memorial)] as Array[Texture2D]}
 		HouseholdLife.EVENT_NEWCOMER:
 			if person == null:
 				return {}
@@ -508,11 +534,16 @@ static func join_names(names: PackedStringArray) -> String:
 
 
 func _moment(kind: String, person: Resident, other: Resident, title: String, text: String, button: String, extra: Dictionary = {}) -> Dictionary:
-	var colours: Array[Color] = [person.colour]
+	var portraits: Array[Texture2D] = [portrait(person)]
 	if other != null:
-		colours.append(other.colour)
+		portraits.append(portrait(other))
 	return {"kind": kind, "title": person.fill_text(title, other, extra), "text": person.fill_text(text, other, extra),
-		"button": person.fill_text(button, other, extra), "colours": colours}
+		"button": person.fill_text(button, other, extra), "portraits": portraits}
+
+
+## Someone who is only a history entry any more: their colour, in soft greys.
+static func _memorial_portrait(memorial: Dictionary) -> Texture2D:
+	return UiIcons.get_portrait(Color.from_string(String(memorial.get("colour", "")), Color.GRAY).lerp(Color.WHITE, MEMORIAL_FADE), MEMORIAL_HAIR, true)
 
 
 ## Pronoun fields for a memorial entry (the person is no longer a Resident).

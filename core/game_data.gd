@@ -60,7 +60,7 @@ static func load_json_file(path: String) -> Dictionary:
 
 # --- Resources ---------------------------------------------------------------
 
-## All resource definitions in display order (id, name, icon_text, colour, starting_amount).
+## All resource definitions in display order (id, name, colour, starting_amount).
 func get_resource_definitions() -> Array[Dictionary]:
 	return _typed_dictionary_array(get_table("resources").get("resources", []))
 

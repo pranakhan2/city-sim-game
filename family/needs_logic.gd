@@ -45,7 +45,7 @@ var satisfied_value: float = DEFAULT_SATISFIED_VALUE
 ## needs.json "behaviour". Read-only.
 var behaviour: Dictionary = {}
 
-## Need definitions in display order (id, name, icon_text, colour, decay_per_minute).
+## Need definitions in display order (id, name, colour, decay_per_minute).
 var _needs: Array[Dictionary] = []
 var _needs_by_id: Dictionary = {}
 var _moods: Array[Dictionary] = []
@@ -107,11 +107,6 @@ func get_need_definition(need: String) -> Dictionary:
 ## Player-facing name ("Hunger").
 func get_need_name(need: String) -> String:
 	return String(get_need_definition(need).get("name", need.capitalize()))
-
-
-## Short word for bubbles ("Food").
-func get_need_icon_text(need: String) -> String:
-	return String(get_need_definition(need).get("icon_text", get_need_name(need)))
 
 
 ## Phrase for what the member is after ("something to eat").

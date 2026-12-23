@@ -9,7 +9,8 @@
 ## - a small version label in the bottom-right corner.
 ## Landscape screens put the logo and buttons in a column on the left and
 ## the town on the right; portrait screens put the logo at the top, the
-## buttons at the bottom and the town between. Everything keeps clear of
+## buttons at the bottom and the town between, on cut-paper sheets with a
+## scalloped edge ([PaperEdge]). Everything keeps clear of
 ## phone notches ([SafeArea]).
 ##
 ## The first time the menu opens after the game starts it plays the
@@ -37,58 +38,51 @@ const NEW_GAME_DIALOG_TEXT: String = "Your current town will be replaced."
 const NEW_GAME_DIALOG_OK: String = "Start over"
 const NEW_GAME_DIALOG_CANCEL: String = "Keep my town"
 
-## Primary button: height, title font size, and its text colour.
-const PRIMARY_HEIGHT: float = 100.0
-const PRIMARY_TITLE_FONT_SIZE: int = 34
-const PRIMARY_SUBTITLE_FONT_SIZE: int = 20
-const PRIMARY_TEXT_COLOUR: Color = Color(1, 1, 1)
-const PRIMARY_SUBTITLE_ALPHA: float = 0.92
-## Tag line text size.
-const TAG_LINE_FONT_SIZE: int = 23
-## Gaps: between the logo and tag line, and between the header and the buttons.
-const TAG_LINE_GAP: float = 4.0
-const HEADER_GAP: float = 26.0
-## Gap between buttons in the actions column.
-const BUTTON_GAP: int = 12
+# Layout, in points (UiStyle.px).
+## Primary button height (two lines of text), and the gap between its lines.
+const PRIMARY_HEIGHT: float = 62.0
+const PRIMARY_LINE_GAP: float = -4.0
+## Gaps: between the logo and tag line, the header and the buttons, and
+## between buttons.
+const TAG_LINE_GAP: float = 0.0
+const HEADER_GAP: float = 20.0
+const BUTTON_GAP: float = 10.0
 
-## Landscape layout: column width as a share of the screen (clamped), its
+## Landscape: column width as a share of the screen (clamped), its least
 ## distance from the left edge, and the smallest logo height allowed when
 ## the screen is short.
-const COLUMN_WIDTH_RATIO: float = 0.36
-const COLUMN_MIN_WIDTH: float = 400.0
-const COLUMN_MAX_WIDTH: float = 480.0
-const COLUMN_LEFT_MARGIN: float = 64.0
-const MIN_LOGO_HEIGHT: float = 120.0
-## Portrait layout: widest logo and button column, side margin, and the
-## space above the logo / below the buttons.
-const PORTRAIT_LOGO_MAX_WIDTH: float = 640.0
-const PORTRAIT_COLUMN_MAX_WIDTH: float = 520.0
-const PORTRAIT_SIDE_MARGIN: float = 48.0
-const PORTRAIT_TOP_MARGIN: float = 56.0
-const PORTRAIT_BOTTOM_MARGIN: float = 76.0
+const COLUMN_WIDTH_RATIO: float = 0.27
+const COLUMN_MIN_WIDTH: float = 280.0
+const COLUMN_MAX_WIDTH: float = 340.0
+const COLUMN_LEFT_MARGIN: float = 72.0
+const MIN_LOGO_HEIGHT: float = 90.0
+## How far the paper sheet reaches past the column.
+const SHEET_REACH: float = 58.0
+## Portrait: widest logo and button column, side margin, the space above
+## the logo / below the buttons, and how far the sheets reach past them.
+const PORTRAIT_LOGO_MAX_WIDTH: float = 420.0
+const PORTRAIT_COLUMN_MAX_WIDTH: float = 340.0
+const PORTRAIT_SIDE_MARGIN: float = 36.0
+const PORTRAIT_TOP_MARGIN: float = 52.0
+const PORTRAIT_BOTTOM_MARGIN: float = 48.0
+const PORTRAIT_TOP_REACH: float = 26.0
+const PORTRAIT_BOTTOM_REACH: float = 34.0
 ## Space always kept between the UI and the screen's top/bottom edge.
-const EDGE_MARGIN: float = 24.0
-
-## The cream wash behind the UI that keeps it readable over the 3D town:
-## colour, strongest opacity, and how far past the UI it fades out.
-const SCRIM_COLOUR: Color = Color(1.0, 0.97, 0.9)
-const SCRIM_ALPHA: float = 0.82
-const SCRIM_FADE_DISTANCE: float = 220.0
-
-## Version label colour and distance from the corner.
-const VERSION_COLOUR: Color = Color(0.17, 0.18, 0.23, 0.7)
-const VERSION_MARGIN: float = 16.0
+const EDGE_MARGIN: float = 14.0
+## Version label's distance from the corner.
+const VERSION_MARGIN: float = 14.0
 
 ## Entrance animation: slide distance, length, stagger between buttons,
 ## delay after the splash's glide starts, and the header's fade length.
-const ENTRANCE_SLIDE: float = 56.0
+const ENTRANCE_SLIDE: float = 40.0
 const ENTRANCE_SECONDS: float = 0.38
 const ENTRANCE_STAGGER: float = 0.06
 const ENTRANCE_AFTER_SPLASH_DELAY: float = 0.3
 const HEADER_FADE_SECONDS: float = 0.35
 
 var _backdrop: MenuBackdrop
-var _scrim: Control
+## The paper sheets behind the logo and buttons.
+var _sheets: Control
 ## Holds the logo and tag line (placed by hand: see [method _place_header]).
 var _header: Control
 var _logo: GameLogo
@@ -100,7 +94,7 @@ var _settings_panel: SettingsPanel
 ## Speaker button (sound on/off), in the top-right corner.
 var _sound_button: SoundToggleButton
 var _about_panel: AboutPanel
-var _new_game_dialog: ConfirmationDialog
+var _new_game_dialog: ConfirmDialog
 var _is_portrait: bool = false
 ## Running entrance tweens (killed if the layout changes mid-animation).
 var _entrance_tweens: Array[Tween] = []
@@ -112,14 +106,13 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_backdrop = MenuBackdrop.new()
 	add_child(_backdrop)
-	_scrim = Control.new()
-	_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_scrim.draw.connect(_draw_scrim)
-	add_child(_scrim)
+	_sheets = Control.new()
+	_sheets.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sheets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheets.draw.connect(_draw_sheets)
+	add_child(_sheets)
 	_build_header()
-	_actions = VBoxContainer.new()
-	_actions.add_theme_constant_override(&"separation", BUTTON_GAP)
+	_actions = UiKit.column(BUTTON_GAP)
 	add_child(_actions)
 	_build_version_label()
 	_sound_button = SoundToggleButton.new()
@@ -145,95 +138,71 @@ func _build_header() -> void:
 	add_child(_header)
 	_logo = GameLogo.new()
 	_header.add_child(_logo)
-	_tag_line = Label.new()
-	_tag_line.text = TAG_LINE
-	_tag_line.add_theme_font_size_override(&"font_size", TAG_LINE_FONT_SIZE)
-	_tag_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tag_line = UiKit.centred(TAG_LINE, &"Strong")
+	_tag_line.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_tag_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_header.add_child(_tag_line)
 
 
 ## (Re)creates the buttons for the current save state.
 func _rebuild_actions() -> void:
-	for child: Node in _actions.get_children():
-		_actions.remove_child(child)
-		child.queue_free()
+	UiKit.clear(_actions)
 	var has_save: bool = SaveManager.has_save()
 	if has_save:
 		_primary_button = _add_primary_button(CONTINUE_TEXT, SaveSummary.describe(), _on_continue_pressed)
-		_add_secondary_button(NEW_GAME_TEXT, _on_new_game_pressed)
+		_add_secondary_button(NEW_GAME_TEXT, "sparkle", _on_new_game_pressed, _actions)
 	else:
 		_primary_button = _add_primary_button(NEW_GAME_TEXT, NEW_GAME_SUBTITLE, _on_new_game_pressed)
-	_add_secondary_button(SETTINGS_TEXT, _settings_panel.open)
-	_add_secondary_button(ABOUT_TEXT, _about_panel.open)
+	var pair: HBoxContainer = UiKit.row(BUTTON_GAP)
+	_actions.add_child(pair)
+	_add_secondary_button(SETTINGS_TEXT, "gear", _settings_panel.open, pair)
+	_add_secondary_button(ABOUT_TEXT, "info", _about_panel.open, pair)
 	if _platform_has_quit():
-		_add_secondary_button(QUIT_TEXT, SceneRouter.quit_game)
+		_add_secondary_button(QUIT_TEXT, "door", SceneRouter.quit_game, _actions)
 	_link_focus_loop()
 
 
-## The big orange button: a title with a smaller line of detail under it.
+## The big yellow button: a title with a smaller line of detail under it.
 func _add_primary_button(title: String, subtitle: String, on_pressed: Callable) -> Button:
-	var button: Button = Button.new()
-	button.theme_type_variation = &"AccentButton"
-	button.custom_minimum_size.y = PRIMARY_HEIGHT
+	var button: Button = UiKit.button("", &"AccentButton")
+	button.custom_minimum_size.y = UiStyle.px(PRIMARY_HEIGHT)
 	button.tooltip_text = subtitle
-	var lines: VBoxContainer = VBoxContainer.new()
+	var lines: VBoxContainer = UiKit.column(PRIMARY_LINE_GAP)
 	lines.alignment = BoxContainer.ALIGNMENT_CENTER
-	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lines.add_theme_constant_override(&"separation", 0)
 	lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.add_child(lines)
-	lines.add_child(_make_button_line(title, PRIMARY_TITLE_FONT_SIZE, 1.0))
-	lines.add_child(_make_button_line(subtitle, PRIMARY_SUBTITLE_FONT_SIZE, PRIMARY_SUBTITLE_ALPHA))
-	_finish_button(button, on_pressed)
+	lines.add_child(UiKit.centred(UiStyle.heading(title), &"HeaderMedium"))
+	var detail: Label = UiKit.ellipsis(subtitle, &"SmallStrong")
+	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(detail)
+	_finish_button(button, on_pressed, _actions)
 	return button
 
 
-func _make_button_line(text: String, font_size: int, alpha: float) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override(&"font_size", font_size)
-	var colour: Color = PRIMARY_TEXT_COLOUR
-	colour.a = alpha
-	label.add_theme_color_override(&"font_color", colour)
-	return label
+func _add_secondary_button(text: String, icon_name: String, on_pressed: Callable, parent: Control) -> void:
+	var button: Button = UiKit.action_button(text, icon_name)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_finish_button(button, on_pressed, parent)
 
 
-func _add_secondary_button(text: String, on_pressed: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	button.theme_type_variation = &"SecondaryButton"
-	_finish_button(button, on_pressed)
-	return button
-
-
-func _finish_button(button: Button, on_pressed: Callable) -> void:
+func _finish_button(button: Button, on_pressed: Callable, parent: Control) -> void:
 	button.pressed.connect(on_pressed)
 	ButtonJuice.attach(button)
-	_actions.add_child(button)
+	parent.add_child(button)
 
 
 ## Up from the first button goes to the last and down from the last to the
 ## first, so keyboard and gamepad players can cycle through the menu.
 func _link_focus_loop() -> void:
-	var buttons: Array[Node] = _actions.get_children()
-	if buttons.size() < 2:
-		return
-	var first: Control = buttons[0]
-	var last: Control = buttons[buttons.size() - 1]
-	first.focus_neighbor_top = first.get_path_to(last)
-	last.focus_neighbor_bottom = last.get_path_to(first)
+	var last: Control = _actions.get_child(-1)
+	if last is HBoxContainer:
+		last = last.get_child(0)
+	_primary_button.focus_neighbor_top = _primary_button.get_path_to(last)
+	last.focus_neighbor_bottom = last.get_path_to(_primary_button)
 
 
 func _build_version_label() -> void:
-	_version_label = Label.new()
-	_version_label.text = GameInfo.get_version_label()
-	_version_label.theme_type_variation = &"Caption"
-	_version_label.add_theme_color_override(&"font_color", VERSION_COLOUR)
-	_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_version_label = UiKit.label(GameInfo.get_version_label(), &"Caption")
 	add_child(_version_label)
 	# Hidden playtest switch: tapping the version 7 times turns debug mode on.
 	DebugMode.attach_unlock_gesture(_version_label)
@@ -254,14 +223,10 @@ func _build_about_panel() -> AboutPanel:
 	return panel
 
 
-func _build_new_game_dialog() -> ConfirmationDialog:
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = NEW_GAME_DIALOG_TITLE
-	dialog.dialog_text = NEW_GAME_DIALOG_TEXT
-	dialog.ok_button_text = NEW_GAME_DIALOG_OK
-	dialog.cancel_button_text = NEW_GAME_DIALOG_CANCEL
+func _build_new_game_dialog() -> ConfirmDialog:
+	var dialog: ConfirmDialog = ConfirmDialog.new(NEW_GAME_DIALOG_TITLE, NEW_GAME_DIALOG_TEXT, NEW_GAME_DIALOG_OK, NEW_GAME_DIALOG_CANCEL)
 	dialog.confirmed.connect(_start_new_game)
-	dialog.canceled.connect(_focus_primary)
+	dialog.cancelled.connect(_focus_primary)
 	add_child(dialog)
 	return dialog
 
@@ -281,62 +246,66 @@ func _layout() -> void:
 	var town_area: Rect2 = _layout_portrait(safe) if _is_portrait else _layout_landscape(safe)
 	var version_size: Vector2 = _version_label.get_combined_minimum_size()
 	_version_label.size = version_size
-	_version_label.position = safe.end - version_size - Vector2.ONE * VERSION_MARGIN
+	_version_label.position = safe.end - version_size - Vector2.ONE * UiStyle.px(VERSION_MARGIN)
 	_sound_button.size = _sound_button.custom_minimum_size
-	_sound_button.position = Vector2(safe.end.x - _sound_button.size.x - VERSION_MARGIN, safe.position.y + VERSION_MARGIN)
+	_sound_button.position = Vector2(safe.end.x - _sound_button.size.x - UiStyle.px(VERSION_MARGIN), safe.position.y + UiStyle.px(VERSION_MARGIN))
 	_backdrop.frame_area(town_area)
-	_scrim.queue_redraw()
+	_sheets.queue_redraw()
 
 
 ## Logo and buttons in one column on the left; returns the town's area (right).
 func _layout_landscape(safe: Rect2) -> Rect2:
-	var width: float = clampf(safe.size.x * COLUMN_WIDTH_RATIO, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH)
+	var width: float = clampf(safe.size.x * COLUMN_WIDTH_RATIO, UiStyle.px(COLUMN_MIN_WIDTH), UiStyle.px(COLUMN_MAX_WIDTH))
 	_actions.custom_minimum_size.x = width
 	var actions_height: float = _actions.get_combined_minimum_size().y
 	var tag_height: float = _tag_line_height(width)
+	var edge: float = UiStyle.px(EDGE_MARGIN)
+	var header_gap: float = UiStyle.px(HEADER_GAP)
 	# The logo takes whatever height is left, up to its natural size.
-	var free_height: float = safe.size.y - EDGE_MARGIN * 2.0 - actions_height - HEADER_GAP - tag_height - TAG_LINE_GAP
-	var logo_height: float = clampf(free_height, MIN_LOGO_HEIGHT, width * GameLogo.DESIGN_SIZE.y / GameLogo.DESIGN_SIZE.x)
-	var header_height: float = logo_height + TAG_LINE_GAP + tag_height
-	var total: float = header_height + HEADER_GAP + actions_height
-	var left: float = safe.position.x + COLUMN_LEFT_MARGIN
-	var top: float = safe.position.y + maxf((safe.size.y - total) / 2.0, EDGE_MARGIN)
+	var free_height: float = safe.size.y - edge * 2.0 - actions_height - header_gap - tag_height - UiStyle.px(TAG_LINE_GAP)
+	var logo_height: float = clampf(free_height, UiStyle.px(MIN_LOGO_HEIGHT), width * GameLogo.DESIGN_SIZE.y / GameLogo.DESIGN_SIZE.x)
+	var header_height: float = logo_height + UiStyle.px(TAG_LINE_GAP) + tag_height
+	var total: float = header_height + header_gap + actions_height
+	var left: float = safe.position.x + minf(UiStyle.px(COLUMN_LEFT_MARGIN), safe.size.x - width)
+	var top: float = safe.position.y + maxf((safe.size.y - total) / 2.0, edge)
 	_place_header(Vector2(left, top), width, logo_height, tag_height)
-	_place(_actions, Vector2(left, top + header_height + HEADER_GAP), Vector2(width, actions_height))
-	var town_left: float = left + width
-	return Rect2(town_left, safe.position.y, safe.end.x - town_left, safe.size.y)
+	_place(_actions, Vector2(left, top + header_height + header_gap), Vector2(width, actions_height))
+	var town_left: float = left + width + UiStyle.px(SHEET_REACH + PaperEdge.SCALLOP_DEPTH)
+	return Rect2(town_left, safe.position.y, maxf(safe.end.x - town_left, 1.0), safe.size.y)
 
 
 ## Logo at the top, buttons at the bottom; returns the town's area (between).
 func _layout_portrait(safe: Rect2) -> Rect2:
-	var logo_width: float = minf(safe.size.x - PORTRAIT_SIDE_MARGIN, PORTRAIT_LOGO_MAX_WIDTH)
+	var side: float = UiStyle.px(PORTRAIT_SIDE_MARGIN)
+	var logo_width: float = minf(safe.size.x - side, UiStyle.px(PORTRAIT_LOGO_MAX_WIDTH))
 	var logo_height: float = logo_width * GameLogo.DESIGN_SIZE.y / GameLogo.DESIGN_SIZE.x
 	var tag_height: float = _tag_line_height(logo_width)
-	var header_height: float = logo_height + TAG_LINE_GAP + tag_height
-	var column_width: float = minf(safe.size.x - PORTRAIT_SIDE_MARGIN * 2.0, PORTRAIT_COLUMN_MAX_WIDTH)
+	var header_height: float = logo_height + UiStyle.px(TAG_LINE_GAP) + tag_height
+	var column_width: float = minf(safe.size.x - side * 2.0, UiStyle.px(PORTRAIT_COLUMN_MAX_WIDTH))
 	_actions.custom_minimum_size.x = column_width
 	var actions_height: float = _actions.get_combined_minimum_size().y
-	var header_top: float = safe.position.y + PORTRAIT_TOP_MARGIN
-	var actions_top: float = safe.end.y - PORTRAIT_BOTTOM_MARGIN - actions_height
+	var header_top: float = safe.position.y + UiStyle.px(PORTRAIT_TOP_MARGIN)
+	var actions_top: float = safe.end.y - UiStyle.px(PORTRAIT_BOTTOM_MARGIN) - actions_height
 	_place_header(Vector2(safe.get_center().x - logo_width / 2.0, header_top), logo_width, logo_height, tag_height)
 	_place(_actions, Vector2(safe.get_center().x - column_width / 2.0, actions_top), Vector2(column_width, actions_height))
-	var town_top: float = header_top + header_height
-	return Rect2(safe.position.x, town_top, safe.size.x, maxf(actions_top - town_top, 1.0))
+	var town_top: float = header_top + header_height + UiStyle.px(PORTRAIT_TOP_REACH)
+	return Rect2(safe.position.x, town_top, safe.size.x, maxf(actions_top - UiStyle.px(PORTRAIT_BOTTOM_REACH) - town_top, 1.0))
 
 
 ## Puts the header at [param top_left]: the logo, with the tag line under it.
 ## Placed by hand rather than with a container, because a wrapping label
 ## only knows its height once its width is known.
 func _place_header(top_left: Vector2, width: float, logo_height: float, tag_height: float) -> void:
-	_place(_header, top_left, Vector2(width, logo_height + TAG_LINE_GAP + tag_height))
+	var tag_top: float = logo_height + UiStyle.px(TAG_LINE_GAP)
+	_place(_header, top_left, Vector2(width, tag_top + tag_height))
 	_place(_logo, Vector2.ZERO, Vector2(width, logo_height))
-	_place(_tag_line, Vector2(0.0, logo_height + TAG_LINE_GAP), Vector2(width, tag_height))
+	_place(_tag_line, Vector2(0.0, tag_top), Vector2(width, tag_height))
 
 
 ## Height the tag line needs at [param width] (it may wrap on narrow columns).
 func _tag_line_height(width: float) -> float:
 	var font: Font = _tag_line.get_theme_font(&"font")
-	return font.get_multiline_string_size(TAG_LINE, HORIZONTAL_ALIGNMENT_CENTER, width, TAG_LINE_FONT_SIZE).y
+	return font.get_multiline_string_size(TAG_LINE, HORIZONTAL_ALIGNMENT_CENTER, width, _tag_line.get_theme_font_size(&"font_size")).y
 
 
 func _place(control: Control, top_left: Vector2, control_size: Vector2) -> void:
@@ -344,39 +313,14 @@ func _place(control: Control, top_left: Vector2, control_size: Vector2) -> void:
 	control.size = control_size
 
 
-## The cream wash behind the UI: a band on the left in landscape, or bands
-## at the top and bottom in portrait, fading out towards the town.
-func _draw_scrim() -> void:
-	var screen: Vector2 = _scrim.size
-	var solid: Color = SCRIM_COLOUR
-	solid.a = SCRIM_ALPHA
-	var clear: Color = SCRIM_COLOUR
-	clear.a = 0.0
+## The cut-paper sheets the UI sits on: one on the left in landscape, one
+## at the top and one at the bottom in portrait, the town between.
+func _draw_sheets() -> void:
 	if _is_portrait:
-		var header_bottom: float = _header.position.y + _header.size.y
-		_gradient_band(Rect2(0, 0, screen.x, header_bottom), Vector2.DOWN, solid, solid)
-		_gradient_band(Rect2(0, header_bottom, screen.x, SCRIM_FADE_DISTANCE), Vector2.DOWN, solid, clear)
-		var actions_top: float = _actions.position.y
-		_gradient_band(Rect2(0, actions_top - SCRIM_FADE_DISTANCE, screen.x, SCRIM_FADE_DISTANCE), Vector2.DOWN, clear, solid)
-		_gradient_band(Rect2(0, actions_top, screen.x, screen.y - actions_top), Vector2.DOWN, solid, solid)
+		PaperEdge.draw_sheet(_sheets, PaperEdge.Covers.TOP, _header.position.y + _header.size.y + UiStyle.px(PORTRAIT_TOP_REACH), _sheets.size)
+		PaperEdge.draw_sheet(_sheets, PaperEdge.Covers.BOTTOM, _actions.position.y - UiStyle.px(PORTRAIT_BOTTOM_REACH), _sheets.size)
 	else:
-		var column_right: float = _actions.position.x + _actions.size.x
-		_gradient_band(Rect2(0, 0, column_right, screen.y), Vector2.RIGHT, solid, solid)
-		_gradient_band(Rect2(column_right, 0, SCRIM_FADE_DISTANCE * 1.5, screen.y), Vector2.RIGHT, solid, clear)
-
-
-## A rectangle whose colour runs from [param from_colour] to [param to_colour]
-## along [param direction] (RIGHT or DOWN).
-func _gradient_band(rect: Rect2, direction: Vector2, from_colour: Color, to_colour: Color) -> void:
-	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-		return
-	var points: PackedVector2Array = PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
-	var colours: PackedColorArray
-	if direction == Vector2.RIGHT:
-		colours = PackedColorArray([from_colour, to_colour, to_colour, from_colour])
-	else:
-		colours = PackedColorArray([from_colour, from_colour, to_colour, to_colour])
-	_scrim.draw_polygon(points, colours)
+		PaperEdge.draw_sheet(_sheets, PaperEdge.Covers.LEFT, _actions.position.x + _actions.size.x + UiStyle.px(SHEET_REACH), _sheets.size)
 
 
 # --- Splash and entrance ------------------------------------------------------------
@@ -422,7 +366,7 @@ func _animate_in(delay: float, include_logo: bool) -> void:
 	for index: int in buttons.size():
 		var button: Control = buttons[index]
 		var resting_x: float = button.position.x
-		button.position.x = resting_x - ENTRANCE_SLIDE
+		button.position.x = resting_x - UiStyle.px(ENTRANCE_SLIDE)
 		button.modulate.a = 0.0
 		var tween: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		var start: float = delay + index * ENTRANCE_STAGGER
@@ -455,7 +399,7 @@ func _stop_entrance() -> void:
 ## Focuses the primary button so keyboard / gamepad players can just press Enter.
 func _focus_primary() -> void:
 	if is_instance_valid(_primary_button) and not _splash_playing:
-		_primary_button.grab_focus()
+		UiKit.focus(_primary_button)
 
 
 func _on_continue_pressed() -> void:
@@ -464,7 +408,7 @@ func _on_continue_pressed() -> void:
 
 func _on_new_game_pressed() -> void:
 	if SaveManager.has_save():
-		_new_game_dialog.popup_centered()
+		_new_game_dialog.open()
 	else:
 		_start_new_game()
 

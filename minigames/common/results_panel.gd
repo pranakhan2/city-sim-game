@@ -1,7 +1,7 @@
 ## Shared end-of-round results screen for every mini-game.
 ##
-## Dims the game and shows the score, the star rating and the rewards
-## earned, with a single big Continue button. Built in code so any mini-game
+## A [PaperDialog] with the score, the star rating and the rewards
+## earned as tiles, with a single big Continue button. Built in code so any mini-game
 ## gets it for free via [MinigameBase]; no scene setup needed.
 class_name MinigameResultsPanel
 extends Control
@@ -9,34 +9,25 @@ extends Control
 ## The player pressed Continue.
 signal continue_pressed
 
-## Colour of a star that was earned.
-const STAR_EARNED_COLOUR: Color = Color(1.0, 0.78, 0.2)
+## Points: panel width, the side stars and the bigger middle one, reward
+## icons, and how close things in one group sit.
+const PANEL_WIDTH: float = 300.0
+const STAR_SIZE: float = 58.0
+const MIDDLE_STAR_SIZE: float = 80.0
+const REWARD_ICON_SIZE: float = 28.0
+const GROUP_GAP: float = -4.0
+const TILE_PADDING: Vector2 = Vector2(5.0, 6.0)
+## Stars pop in one after another.
+const STAR_POP_SECONDS: float = 0.35
+const STAR_POP_STAGGER: float = 0.15
 
-## Colour of a star that was not earned.
-const STAR_MISSING_COLOUR: Color = Color(0.45, 0.45, 0.5)
+const XP_ICON: String = "sparkle"
+const NO_REWARDS_TEXT: String = "No rewards this time"
 
-## Darkening drawn behind the panel.
-const BACKDROP_COLOUR: Color = Color(0, 0, 0, 0.55)
-
-## Font size of the star row.
-const STAR_FONT_SIZE: int = 72
-
-## Font size of the score line.
-const SCORE_FONT_SIZE: int = 44
-
-## Minimum panel width so it reads well on phones and desktops alike.
-const PANEL_MIN_WIDTH: float = 460.0
-
-## Vertical gap between rows.
-const ROW_SPACING: int = 18
-
-## Character used for each star.
-const STAR_GLYPH: String = "★"
-
-var _title_label: Label
+var _dialog: PaperDialog
 var _score_label: Label
-var _stars_label: RichTextLabel
-var _rewards_label: Label
+var _stars_row: HBoxContainer
+var _rewards_row: HBoxContainer
 var _continue_button: Button
 
 
@@ -50,19 +41,19 @@ func _init() -> void:
 ## Fills the panel from [param result] and shows it.
 ## [param title] is the mini-game's display name.
 func show_result(result: MinigameResult, title: String) -> void:
-	_title_label.text = title
-	_score_label.text = "Score: %d" % result.score
-	_stars_label.text = _stars_bbcode(result.stars)
-	_rewards_label.text = format_rewards(result.rewards)
+	_dialog.set_title(title)
+	_score_label.text = Hud.format_amount(result.score)
+	_show_stars(result.stars)
+	_show_rewards(result.rewards)
 	show()
-	_continue_button.grab_focus()
+	UiKit.focus(_continue_button)
 
 
 ## Human-readable list of a reward dictionary, one line per entry,
 ## e.g. "+60 Coins". Public so other screens can reuse the wording.
 static func format_rewards(rewards: Dictionary) -> String:
 	if rewards.is_empty():
-		return "No rewards this time"
+		return NO_REWARDS_TEXT
 	var lines: PackedStringArray = []
 	for key: Variant in rewards:
 		lines.append("+%d %s" % [int(rewards[key]), _reward_display_name(String(key))])
@@ -70,57 +61,58 @@ static func format_rewards(rewards: Dictionary) -> String:
 
 
 func _build() -> void:
-	var backdrop: ColorRect = ColorRect.new()
-	backdrop.color = BACKDROP_COLOUR
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(backdrop)
-
-	var centre: CenterContainer = CenterContainer.new()
-	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(centre)
-
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size.x = PANEL_MIN_WIDTH
-	centre.add_child(panel)
-
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", ROW_SPACING)
-	panel.add_child(rows)
-
-	_title_label = _make_centred_label(rows)
-	_title_label.theme_type_variation = &"HeaderLarge"
-
-	_stars_label = RichTextLabel.new()
-	_stars_label.bbcode_enabled = true
-	_stars_label.fit_content = true
-	_stars_label.scroll_active = false
-	_stars_label.add_theme_font_size_override("normal_font_size", STAR_FONT_SIZE)
-	rows.add_child(_stars_label)
-
-	_score_label = _make_centred_label(rows)
-	_score_label.add_theme_font_size_override("font_size", SCORE_FONT_SIZE)
-
-	_rewards_label = _make_centred_label(rows)
-
-	_continue_button = Button.new()
-	_continue_button.text = "Continue"
+	_dialog = PaperDialog.new("", PANEL_WIDTH)
+	add_child(_dialog)
+	_stars_row = UiKit.row(0.0)
+	_stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_dialog.body.add_child(_stars_row)
+	var score_box: VBoxContainer = UiKit.column(GROUP_GAP)
+	_dialog.body.add_child(score_box)
+	score_box.add_child(UiKit.centred("Score", &"Overline"))
+	_score_label = UiKit.centred("", &"BigNumber")
+	score_box.add_child(_score_label)
+	_rewards_row = UiKit.row(UiStyle.TIGHT_GAP)
+	_dialog.body.add_child(_rewards_row)
+	_continue_button = UiKit.button("Continue", &"AccentButton")
+	_continue_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_continue_button.pressed.connect(func() -> void: continue_pressed.emit())
-	rows.add_child(_continue_button)
+	_dialog.footer.add_child(_continue_button)
 
 
-func _make_centred_label(parent: Control) -> Label:
-	var label: Label = Label.new()
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parent.add_child(label)
-	return label
+## Three stars, the middle one larger and higher; earned ones pop in.
+func _show_stars(earned: int) -> void:
+	UiKit.clear(_stars_row)
+	for number: int in range(1, MinigameResult.MAX_STARS + 1):
+		var points: float = MIDDLE_STAR_SIZE if number == 2 else STAR_SIZE
+		var star: TextureRect = UiIcons.create_rect("star" if number <= earned else "star_off", points)
+		star.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if number == 2 else Control.SIZE_SHRINK_END
+		_stars_row.add_child(star)
+		if number <= earned:
+			star.pivot_offset = star.custom_minimum_size / 2.0
+			star.scale = Vector2.ZERO
+			star.create_tween().tween_property(star, ^"scale", Vector2.ONE, STAR_POP_SECONDS) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(number * STAR_POP_STAGGER)
 
 
-func _stars_bbcode(stars: int) -> String:
-	var text: String = "[center]"
-	for star_number: int in range(1, MinigameResult.MAX_STARS + 1):
-		var colour: Color = STAR_EARNED_COLOUR if star_number <= stars else STAR_MISSING_COLOUR
-		text += "[color=#%s]%s[/color]" % [colour.to_html(false), STAR_GLYPH]
-	return text + "[/center]"
+## One tile per reward: icon, amount, name.
+func _show_rewards(rewards: Dictionary) -> void:
+	UiKit.clear(_rewards_row)
+	if rewards.is_empty():
+		var nothing: Label = UiKit.centred(NO_REWARDS_TEXT, &"Caption")
+		nothing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_rewards_row.add_child(nothing)
+	for key: Variant in rewards:
+		var tile: PanelContainer = PanelContainer.new()
+		var box: StyleBoxFlat = ThemeBuilder.flat(UiStyle.SURFACE_ALT, UiStyle.INSET_RADIUS)
+		ThemeBuilder.set_padding(box, TILE_PADDING)
+		tile.add_theme_stylebox_override(&"panel", box)
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_rewards_row.add_child(tile)
+		var column: VBoxContainer = UiKit.column(0.0)
+		tile.add_child(column)
+		column.add_child(UiIcons.create_rect(XP_ICON if String(key) == GameData.XP_KEY else String(key), REWARD_ICON_SIZE))
+		column.add_child(UiKit.centred("+%d" % int(rewards[key]), &"Number"))
+		column.add_child(UiKit.centred(_reward_display_name(String(key)), &"Caption"))
 
 
 static func _reward_display_name(key: String) -> String:

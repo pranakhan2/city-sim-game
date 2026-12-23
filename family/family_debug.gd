@@ -94,7 +94,7 @@ static func _build(container: VBoxContainer) -> void:
 		func(value: float) -> void: DebugCheats.relationship_multiplier = value))
 	var pause: CheckButton = CheckButton.new()
 	pause.text = PAUSE_TEXT
-	pause.custom_minimum_size.y = DebugPanel.MIN_TARGET_HEIGHT
+	pause.custom_minimum_size.y = UiStyle.touch()
 	pause.button_pressed = GameSettings.is_aging_paused()
 	pause.toggled.connect(GameSettings.set_aging_paused)
 	container.add_child(pause)
@@ -141,7 +141,7 @@ static func _slider(label_text: String, min_value: float, max_value: float, gett
 	slider.min_value = min_value
 	slider.max_value = max_value
 	slider.step = 1.0
-	slider.custom_minimum_size.y = DebugPanel.MIN_TARGET_HEIGHT
+	slider.custom_minimum_size.y = UiStyle.touch()
 	slider.value = float(getter.call())
 	slider.value_changed.connect(setter)
 	box.add_child(slider)

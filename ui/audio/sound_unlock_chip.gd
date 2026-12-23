@@ -13,14 +13,8 @@ const CHIP_TEXT: String = "Tap to enable sound"
 const CHECK_SECONDS: float = 0.5
 ## Give the browser this long after the first tap before showing the chip.
 const GRACE_SECONDS: float = 1.0
-## Gap above the bottom edge (bottom centre keeps the HUD bars readable).
-const BOTTOM_MARGIN: float = 24.0
-const ICON_SIZE: float = 26.0
-const ICON_LEFT_PADDING: float = 14.0
-## Room left of the text for the speaker glyph.
-const ICON_ROOM: float = 36.0
-const MIN_HEIGHT: float = 52.0
-const STYLE_STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"focus"]
+## Gap above the bottom edge, in points (bottom centre keeps the HUD readable).
+const BOTTOM_MARGIN: float = 22.0
 
 var _check_left: float = CHECK_SECONDS
 var _not_running_for: float = 0.0
@@ -30,8 +24,9 @@ func _ready() -> void:
 	text = CHIP_TEXT
 	visible = false
 	focus_mode = Control.FOCUS_NONE
-	custom_minimum_size.y = MIN_HEIGHT
-	_make_room_for_icon()
+	theme_type_variation = &"PlayButton"
+	icon = UiIcons.get_icon("mute")
+	custom_minimum_size.y = UiStyle.touch()
 	set_meta(&"sfx", "")
 	pressed.connect(_on_pressed)
 	resized.connect(_place)
@@ -54,28 +49,12 @@ func _process(delta: float) -> void:
 		_place()
 
 
-func _draw() -> void:
-	SpeakerIcon.draw(self, Vector2(ICON_LEFT_PADDING + ICON_SIZE * 0.5, size.y * 0.5), ICON_SIZE,
-		get_theme_color(&"font_color"), false)
-
-
-## Widens the left padding of the theme's button styles for the glyph.
-func _make_room_for_icon() -> void:
-	for state: StringName in STYLE_STATES:
-		var style: StyleBox = get_theme_stylebox(state)
-		if style == null:
-			continue
-		var padded: StyleBox = style.duplicate()
-		padded.content_margin_left = maxf(style.content_margin_left, 0.0) + ICON_ROOM
-		add_theme_stylebox_override(state, padded)
-
-
 func _place() -> void:
 	reset_size()
 	var screen: Vector2 = get_viewport_rect().size
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
 	position = Vector2((screen.x - size.x) * 0.5,
-		screen.y - float(insets.get("bottom", 0)) - BOTTOM_MARGIN - size.y)
+		screen.y - float(insets.get("bottom", 0)) - UiStyle.px(BOTTOM_MARGIN) - size.y)
 
 
 func _on_pressed() -> void:

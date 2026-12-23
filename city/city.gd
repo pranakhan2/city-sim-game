@@ -3,6 +3,7 @@
 ## Node layout (most created here in code; CameraRig and Hud come from city.tscn):
 ## - [CityMap]  ("Map")       grid + rules, mirrors GameState.buildings
 ## - [CityView] ("World")     draws ground, buildings, roads, warnings
+## - [WorldTagLayer]          name tags, need bubbles and warnings over the town
 ## - [MinigameMarkers]         floating badges over buildings that host a mini-game
 ## - [AmbientLife]             cosmetic cars and townsfolk
 ## - [BuildController]         build / bulldoze tools and the ghost preview
@@ -32,13 +33,7 @@ const PAN_MARGIN_CELLS: float = 2.0
 
 ## HUD button labels.
 const BUILD_TEXT: String = "Build"
-const BUILD_DONE_TEXT: String = "Done"
 const GAMES_TEXT: String = "Games"
-
-## The Games button wears the play accent colour (like the rooftop signs
-## and badges): lighter when hovered, darker when pressed.
-const GAMES_BUTTON_HOVER_LIGHTEN: float = 0.12
-const GAMES_BUTTON_PRESSED_DARKEN: float = 0.15
 
 ## "Go" cycles to the next host only while the camera is still within
 ## this distance (world units) of the last one; otherwise it picks the
@@ -60,7 +55,7 @@ const NOTE_NEEDS_ROAD: String = "Connect it to a road to play here."
 const HINT_TARGET_BUILD: String = "build_button"
 const HINT_TARGET_FAMILY: String = "family_chip"
 
-## Gap between the onboarding hint and toasts below it.
+## Gap between the onboarding hint and toasts below it (points).
 const TOAST_GAP: float = 8.0
 
 ## Context key the home interior reads (see home/home.gd).
@@ -89,7 +84,6 @@ var _hint: OnboardingHint
 var _markers: MinigameMarkers
 var _ambient: AmbientLife
 var _games_list: GamesList
-var _games_button: Button
 var _games: GamesDirectory
 
 ## Mini-game id -> the host building "Go" last flew to, so another Go
@@ -120,10 +114,8 @@ func _ready() -> void:
 	GameSettings.apply_to_camera(_camera_rig)
 	_camera_rig.tapped.connect(_on_world_tapped)
 	EventBus.city_level_changed.connect(_on_city_level_changed)
-	_build_button = _hud.add_action_button(BUILD_TEXT, _on_build_pressed)
-	_build_button.theme_type_variation = &"AccentButton"
-	_games_button = _hud.add_action_button(GAMES_TEXT, _on_games_pressed)
-	_style_games_button(_games_button)
+	_build_button = _hud.add_action_button(BUILD_TEXT, "build", _on_build_pressed)
+	_hud.add_action_button(GAMES_TEXT, "games", _on_games_pressed, &"PlayButton")
 	_create_onboarding_hint()
 	_announce_missed_level_up()
 
@@ -142,6 +134,11 @@ func _create_nodes() -> void:
 	_markers.name = "MinigameMarkers"
 	add_child(_markers)
 	_markers.setup(_city_map, _camera_rig)
+
+	var tags: WorldTagLayer = WorldTagLayer.new()
+	tags.name = "WorldTags"
+	add_child(tags)
+	tags.setup(_camera_rig, _markers)
 
 	_toast = Toast.new()
 	_toast.name = "Toast"
@@ -259,6 +256,7 @@ func _show_info_card(building: Dictionary) -> void:
 			elif not connected:
 				note = NOTE_NEEDS_ROAD
 	var details: String = _describe_serves(_city_map.get_serves(building))
+	_info_card.set_building(definition)
 	_info_card.show_info(
 		String(definition.get("name", building["id"])),
 		details,
@@ -374,22 +372,6 @@ func _on_games_action_pressed(minigame_id: String) -> void:
 		_build.begin_placement(host_id)
 
 
-## Gives the Games button the play accent colour.
-func _style_games_button(button: Button) -> void:
-	var accent: Color = PlaceholderArt.get_play_accent_colour()
-	var tints: Dictionary = {
-		"normal": accent,
-		"hover": accent.lightened(GAMES_BUTTON_HOVER_LIGHTEN),
-		"pressed": accent.darkened(GAMES_BUTTON_PRESSED_DARKEN),
-	}
-	for state: String in tints:
-		var base: StyleBox = button.get_theme_stylebox(state)
-		if base is StyleBoxFlat:
-			var style: StyleBoxFlat = base.duplicate()
-			style.bg_color = tints[state]
-			button.add_theme_stylebox_override(state, style)
-
-
 ## Where the residents and neighbours stand (cars give way to them).
 func _family_positions() -> Array[Vector3]:
 	return _family.get_people_positions()
@@ -398,14 +380,10 @@ func _family_positions() -> Array[Vector3]:
 # --- Build mode --------------------------------------------------------------------
 
 func _on_build_pressed() -> void:
-	if _build.is_active():
-		_build.close()
-	else:
-		_build.open_catalogue()
+	_build.open_catalogue()
 
 
 func _on_build_mode_changed(active: bool) -> void:
-	_build_button.text = BUILD_DONE_TEXT if active else BUILD_TEXT
 	_family.set_build_mode(active)
 	_markers.set_build_mode(active)
 	if active:
@@ -417,13 +395,16 @@ func _on_build_mode_changed(active: bool) -> void:
 
 func _process(_delta: float) -> void:
 	var inset: float = maxf(maxf(_build_menu.get_covered_height(), _info_card.get_covered_height()), _family.get_covered_height())
+	# The dock gives way to whatever opens in its place.
+	_hud.set_dock_visible(inset <= 0.0 and not _build.is_active())
 	var subject: String = _current_attention_subject()
 	# The HUD (and a full-width guide bubble) covers the top; centre things
 	# in the space between it and the panel.
 	_camera_rig.top_inset = maxf(_hud.get_bottom_edge(), _hint.get_top_inset())
 	_camera_rig.left_inset = _hint.get_left_inset()
 	_games_list.set_top(_hud.get_bottom_edge())
-	_toast.set_area(_camera_rig.top_inset + TOAST_GAP, _hint.get_right_edge())
+	var toast_top: float = maxf(_camera_rig.top_inset, _games_list.get_full_width_bottom())
+	_toast.set_area(toast_top + UiStyle.px(TOAST_GAP), _hint.get_right_edge(), _games_list.get_right_inset())
 	_hint.set_available_bottom(get_viewport().get_visible_rect().size.y - inset if inset > 0.0 else INF)
 	var inset_changed: bool = not is_equal_approx(inset, _applied_inset)
 	if inset_changed:

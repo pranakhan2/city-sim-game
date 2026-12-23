@@ -45,18 +45,9 @@ const TURN_SPEED: float = 9.0
 
 ## Name tag: lift above the head, look.
 const TAG_LIFT: float = 0.25
-## Tags of neighbours standing together at a place are stacked (see
-## [method set_tag_stack]): each step lifts the tag this many tag pixels
-## (a line and a bit; tags keep their on-screen size, so this does too).
-const TAG_STACK_PIXELS: float = 30.0
-const TAG_FONT_SIZE: int = 26
-const TAG_OUTLINE_SIZE: int = 12
-const TAG_PIXEL_SIZE: float = 0.0013
-const TAG_OUTLINE_COLOUR: Color = Color(1, 1, 1, 0.92)
-const TAG_RENDER_PRIORITY: int = 9
 ## Tag for someone the household hasn't met yet.
-const UNMET_TAG: String = "New face"
-const UNMET_TAG_COLOUR: Color = Color(0.35, 0.37, 0.45)
+const UNMET_TAG: String = "New!"
+const UNMET_TAG_COLOUR: Color = UiStyle.PRIMARY
 
 ## Fallbacks when the data lacks a value.
 const DEFAULT_STAY_SECONDS: Array = [30.0, 70.0]
@@ -71,7 +62,7 @@ var _settings: Dictionary = {}
 var _slot: int = 0
 var _rng: RandomNumberGenerator
 var _figure: Node3D
-var _tag: Label3D
+var _tag: WorldTag
 var _state: State = State.HIDDEN
 var _timer: float = 0.0
 var _route: WalkRoute
@@ -101,7 +92,6 @@ func _ready() -> void:
 	add_child(_figure)
 	_tag = _create_tag()
 	add_child(_tag)
-	UiScale.changed.connect(func() -> void: _tag.pixel_size = TAG_PIXEL_SIZE * UiScale.world_label_factor())
 	_map.map_changed.connect(_on_map_changed)
 	_start_somewhere()
 
@@ -157,18 +147,12 @@ func hold(seconds: float) -> void:
 		_hold_after_arrival = seconds
 
 
-## Updates the name tag: their name once met, "New face" before;
+## Updates the name tag: their name once met, "New!" before;
 ## [param colour] tints it (the relationship's colour).
 func set_tag(known: bool, colour: Color) -> void:
 	_tag.text = person.first_name if known else UNMET_TAG
-	_tag.modulate = colour if known else UNMET_TAG_COLOUR
-
-
-## Lifts the name tag [param level] lines up, so the tags of several
-## neighbours at one place stack instead of printing over each other (the
-## controller hands out levels per place; 0 = just above the head).
-func set_tag_stack(level: int) -> void:
-	_tag.offset = Vector2(0.0, TAG_STACK_PIXELS * level)
+	_tag.colour = colour if known else UNMET_TAG_COLOUR
+	_tag.priority = WorldTag.Priority.NAME if known else WorldTag.Priority.NEW_FACE
 
 
 # --- Behaviour -----------------------------------------------------------------------
@@ -304,20 +288,10 @@ func _nearest_road(world_position: Vector3) -> Vector2i:
 	return CityGrid.NO_CELL
 
 
-func _create_tag() -> Label3D:
-	var label: Label3D = Label3D.new()
-	label.name = "NameTag"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.fixed_size = true
-	label.pixel_size = TAG_PIXEL_SIZE * UiScale.world_label_factor()
-	label.font_size = TAG_FONT_SIZE
-	label.outline_size = TAG_OUTLINE_SIZE
-	label.outline_modulate = TAG_OUTLINE_COLOUR
-	label.render_priority = TAG_RENDER_PRIORITY
-	label.outline_render_priority = TAG_RENDER_PRIORITY - 1
-	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	label.position = Vector3.UP * (get_pick_height() + TAG_LIFT)
-	label.text = UNMET_TAG
-	label.modulate = UNMET_TAG_COLOUR
-	return label
+func _create_tag() -> WorldTag:
+	var tag: WorldTag = WorldTag.new(WorldTag.Priority.NEW_FACE)
+	tag.name = "NameTag"
+	tag.position = Vector3.UP * (get_pick_height() + TAG_LIFT)
+	tag.text = UNMET_TAG
+	tag.colour = UNMET_TAG_COLOUR
+	return tag

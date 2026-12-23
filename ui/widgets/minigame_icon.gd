@@ -22,11 +22,12 @@ enum State { PLAYABLE, LOCKED, WARNING }
 ## data/markers.json table.
 const MARKERS_TABLE: String = "markers"
 
-## Default size when used as a Control (a comfortable list icon).
-const DEFAULT_SIZE: Vector2 = Vector2(56, 56)
+## Default size when used as a Control (points).
+const DEFAULT_SIZE: Vector2 = Vector2(48, 48)
 
-## Badge layout as shares of the badge radius: white rim inside the ring,
+## Badge layout as shares of the badge radius: ink outline, white rim inside the ring,
 ## tinted disc, and the radius the icon drawing fits in.
+const INK_RATIO: float = 1.09
 const RIM_RATIO: float = 0.84
 const DISC_RATIO: float = 0.76
 const ICON_RATIO: float = 0.5
@@ -42,21 +43,21 @@ const PIN_TIP: float = 1.38
 
 ## Fractions of a square texture used by a badge with a pin: radius and
 ## centre height, chosen so the pin tip still fits inside.
-const PIN_BADGE_RADIUS: float = 0.355
+const PIN_BADGE_RADIUS: float = 0.345
 const PIN_BADGE_CENTRE_Y: float = 0.4
 
 ## Outline drawn around icon shapes so they read at small sizes.
-const OUTLINE_COLOUR: Color = Color(0.2, 0.17, 0.22)
+const OUTLINE_COLOUR: Color = UiStyle.INK
 const OUTLINE_WIDTH_RATIO: float = 0.06
 
 ## Fallbacks when markers.json lacks a value.
-const DEFAULT_ACCENT: Color = Color(0.09, 0.71, 0.69)
+const DEFAULT_ACCENT: Color = UiStyle.PLAY
 const DEFAULT_ICON_COLOUR: Color = Color(0.6, 0.6, 0.65)
 
 ## Warning look and overlay (corner bubble) sizes/positions.
-const WARNING_RING_COLOUR: Color = Color(1.0, 0.74, 0.15)
-const WARNING_MARK_COLOUR: Color = Color(0.45, 0.2, 0.05)
-const LOCK_BUBBLE_COLOUR: Color = Color(0.32, 0.34, 0.4)
+const WARNING_RING_COLOUR: Color = UiStyle.PRIMARY
+const WARNING_MARK_COLOUR: Color = UiStyle.INK
+const LOCK_BUBBLE_COLOUR: Color = UiStyle.MUTED
 const OVERLAY_RADIUS_RATIO: float = 0.36
 const OVERLAY_OFFSET: Vector2 = Vector2(0.68, 0.62)
 
@@ -100,7 +101,7 @@ const CARD_FACE_COLOUR: Color = Color(1.0, 0.99, 0.95)
 
 
 func _init() -> void:
-	custom_minimum_size = DEFAULT_SIZE
+	custom_minimum_size = UiStyle.size(DEFAULT_SIZE)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
@@ -110,7 +111,7 @@ func _draw() -> void:
 		draw_pin_badge(self, minf(size.x, size.y), minigame_id, state)
 		return
 	var radius: float = minf(size.x, size.y) / 2.0
-	draw_badge(self, size / 2.0, radius, minigame_id, state, false)
+	draw_badge(self, size / 2.0, radius / INK_RATIO, minigame_id, state, false)
 
 
 # --- Shared drawing (static, usable from any CanvasItem) -----------------------------
@@ -139,7 +140,10 @@ static func draw_badge(canvas: CanvasItem, centre: Vector2, radius: float, id: S
 	var info: Dictionary = get_icon_info(id)
 	var painter: BadgePainter = BadgePainter.new(canvas, centre, radius, badge_state == State.LOCKED)
 	var ring: Color = WARNING_RING_COLOUR if badge_state == State.WARNING else get_accent_colour()
+	painter.circle(Vector2.ZERO, INK_RATIO, OUTLINE_COLOUR, false)
 	if with_pin:
+		var tail: float = INK_RATIO - 1.0
+		painter.polygon([Vector2(-PIN_HALF_WIDTH - tail * 1.6, PIN_TOP), Vector2(PIN_HALF_WIDTH + tail * 1.6, PIN_TOP), Vector2(0.0, PIN_TIP + tail * 1.8)], OUTLINE_COLOUR, false)
 		painter.polygon([Vector2(-PIN_HALF_WIDTH, PIN_TOP), Vector2(PIN_HALF_WIDTH, PIN_TOP), Vector2(0.0, PIN_TIP)], ring, false)
 	painter.circle(Vector2.ZERO, 1.0, ring, false)
 	painter.circle(Vector2.ZERO, RIM_RATIO, Color.WHITE, false)

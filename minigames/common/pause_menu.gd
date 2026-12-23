@@ -1,6 +1,6 @@
 ## Shared pause button and pause menu for every mini-game.
 ##
-## A round "pause" button sits in the top-right corner. Pressing it (or
+## A pause button sits in the top-right corner. Pressing it (or
 ## Escape / the Android back button) pauses the scene tree and shows Resume /
 ## Quit. This control keeps processing while paused; the mini-game under it
 ## stops automatically because it inherits the tree's pause state.
@@ -10,20 +10,8 @@ extends Control
 ## The player chose to leave the round without finishing it.
 signal quit_requested
 
-## Distance of the pause button from the screen corner.
-const CORNER_MARGIN: float = 16.0
-
-## Size of the square pause button (comfortably above the 48 px touch minimum).
-const PAUSE_BUTTON_SIZE: Vector2 = Vector2(72, 72)
-
-## Darkening drawn behind the menu.
-const BACKDROP_COLOUR: Color = Color(0, 0, 0, 0.5)
-
-## Minimum width of the menu panel.
-const PANEL_MIN_WIDTH: float = 400.0
-
-## Vertical gap between menu rows.
-const ROW_SPACING: int = 16
+## Width of the menu (points).
+const MENU_WIDTH: float = 250.0
 
 ## When false the pause button is hidden (e.g. while the results panel shows).
 var pause_button_visible: bool = true:
@@ -33,7 +21,7 @@ var pause_button_visible: bool = true:
 			_pause_button.visible = value
 
 var _pause_button: Button
-var _menu: Control
+var _menu: PaperDialog
 
 
 func _init() -> void:
@@ -70,59 +58,29 @@ func set_paused(paused: bool) -> void:
 
 
 func _build_pause_button() -> void:
-	_pause_button = Button.new()
-	_pause_button.text = "II"
-	_pause_button.tooltip_text = "Pause"
-	_pause_button.custom_minimum_size = PAUSE_BUTTON_SIZE
-	# Anchor to the top-right corner so it stays put on any aspect ratio.
+	_pause_button = UiKit.icon_button("pause", "Pause", &"TileButton")
+	# Anchored to the top-right corner so it stays put on any aspect ratio.
+	var margin: float = UiStyle.px(UiStyle.SCREEN_MARGIN)
 	_pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_pause_button.offset_left = -PAUSE_BUTTON_SIZE.x - CORNER_MARGIN
-	_pause_button.offset_right = -CORNER_MARGIN
-	_pause_button.offset_top = CORNER_MARGIN
-	_pause_button.offset_bottom = CORNER_MARGIN + PAUSE_BUTTON_SIZE.y
+	_pause_button.offset_left = -UiStyle.touch() - margin
+	_pause_button.offset_right = -margin
+	_pause_button.offset_top = margin
+	_pause_button.offset_bottom = margin + UiStyle.touch()
 	_pause_button.pressed.connect(set_paused.bind(true))
 	add_child(_pause_button)
 
 
 func _build_menu() -> void:
-	_menu = Control.new()
-	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu = PaperDialog.new("Paused", MENU_WIDTH)
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.hide()
 	add_child(_menu)
-
-	var backdrop: ColorRect = ColorRect.new()
-	backdrop.color = BACKDROP_COLOUR
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.add_child(backdrop)
-
-	var centre: CenterContainer = CenterContainer.new()
-	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.add_child(centre)
-
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size.x = PANEL_MIN_WIDTH
-	centre.add_child(panel)
-
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", ROW_SPACING)
-	panel.add_child(rows)
-
-	var title: Label = Label.new()
-	title.text = "Paused"
-	title.theme_type_variation = &"HeaderLarge"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(title)
-
-	var resume_button: Button = Button.new()
-	resume_button.text = "Resume"
+	var resume_button: Button = UiKit.action_button("Resume", "play", &"PlayButton")
 	resume_button.pressed.connect(set_paused.bind(false))
-	rows.add_child(resume_button)
-
-	var quit_button: Button = Button.new()
-	quit_button.text = "Quit round (no rewards)"
+	_menu.body.add_child(resume_button)
+	var quit_button: Button = UiKit.button("Quit round (no rewards)", &"DangerButton")
 	quit_button.pressed.connect(_on_quit_pressed)
-	rows.add_child(quit_button)
+	_menu.body.add_child(quit_button)
 
 
 func _on_quit_pressed() -> void:

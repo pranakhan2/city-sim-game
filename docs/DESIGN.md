@@ -38,7 +38,7 @@ to). The family is built gradually by improving that resident's life:
   needs.
 - **Neighbours**: a handful of named townsfolk (3 + 1 per social place, up
   to 7) stroll between social places (café, park, community hall, market,
-  library...). They are tappable ("New face" tag until met). Residents meet
+  library...). They are tappable (yellow "New!" tag until met). Residents meet
   them by being inside the same place, or with **Say hello** on their card
   (the resident walks over).
 - **Relationships** grow stranger -> acquaintance -> friend -> dating ->

@@ -27,13 +27,10 @@ const ONBOARDING_TABLE: String = "onboarding"
 ## Above the HUD (10) and bottom panels (11), below toasts (20).
 const HINT_LAYER: int = 12
 
-## Gaps: from the screen edges, and below the HUD bar.
-const SCREEN_MARGIN: float = 12.0
-const HUD_GAP: float = 8.0
-
-## Widest the bubble / chip gets (it fills narrower screens).
-const MAX_BUBBLE_WIDTH: float = 470.0
-const MAX_CHIP_WIDTH: float = 470.0
+## Gap below the HUD bar, and the widest the bubble / chip gets (points;
+## it fills narrower screens).
+const HUD_GAP: float = 4.0
+const MAX_WIDTH: float = 360.0
 
 ## Frames wrapped texts get to settle before the bubble is measured.
 const SETTLE_FRAMES: int = 3
@@ -42,17 +39,13 @@ const SETTLE_FRAMES: int = 3
 ## whole top of the view (see [method get_top_inset]).
 const WIDE_SHARE: float = 0.6
 
-## Tighter padding than the theme's big panels.
-const PANEL_PADDING: Vector2 = Vector2(18, 12)
-
-## Text sizes.
-const TITLE_FONT_SIZE: int = 24
-const TEXT_FONT_SIZE: int = 20
-const SMALL_FONT_SIZE: int = 18
-
-## Speaker dot and colours.
-const SPEAKER_DOT_SIZE: Vector2 = Vector2(26, 26)
-const CELEBRATION_COLOUR: Color = Color(0.2, 0.55, 0.3)
+## Padding of the bubble and the chip, the speaker's portrait, the reward
+## icon and the gap between lines (points).
+const BUBBLE_PADDING: Vector2 = Vector2(12.0, 10.0)
+const CHIP_PADDING: Vector2 = Vector2(12.0, 7.0)
+const PORTRAIT_SIZE: float = 40.0
+const GIFT_SIZE: float = 18.0
+const LINE_GAP: float = 6.0
 
 ## Seconds the "Done!" line stays.
 const CELEBRATION_SECONDS: float = 3.5
@@ -60,22 +53,20 @@ const CELEBRATION_SECONDS: float = 3.5
 ## Seconds between next-goal refreshes (cheap, but no need every frame).
 const GOAL_REFRESH_SECONDS: float = 2.0
 
-## Pulsing outline around the highlighted control.
-const HIGHLIGHT_COLOUR: Color = Color(1.0, 0.78, 0.2)
-const HIGHLIGHT_WIDTH: float = 5.0
-const HIGHLIGHT_GROW: float = 6.0
+## Pulsing outline around the highlighted control (points).
+const HIGHLIGHT_WIDTH: float = 3.0
+const HIGHLIGHT_GROW: float = 5.0
 const HIGHLIGHT_PULSE_SPEED: float = 4.0
 
 ## Player-facing texts.
 const COUNTER_TEXT: String = "%d / %d"
-const REWARD_CAPTION: String = "Reward:"
 const XP_TEXT: String = "+%d xp"
 const DONE_TEXT: String = "Done - %s"
 const SKIP_TEXT: String = "Skip guide"
-const MINIMISE_TEXT: String = "-"
-const EXPAND_TEXT: String = "+"
+const MINIMISE_TOOLTIP: String = "Shrink"
+const EXPAND_TOOLTIP: String = "Show the tip"
 const GOT_IT_TEXT: String = "Got it"
-const GOAL_PREFIX: String = "Next: "
+const GOAL_PREFIX: String = "Next"
 const SKIP_DIALOG_TITLE: String = "Skip the guide?"
 const SKIP_DIALOG_TEXT: String = "The tips won't come back, but the goal at the top will still suggest what to do next."
 const SKIP_DIALOG_OK: String = "Skip"
@@ -89,7 +80,7 @@ var _family_goal: Callable = Callable()
 var _targets: Dictionary = {}
 
 var _bubble: PanelContainer
-var _speaker_dot: Panel
+var _portrait: TextureRect
 var _speaker_label: Label
 var _counter_label: Label
 var _minimise_button: Button
@@ -104,7 +95,7 @@ var _reward_amounts: CostRow
 var _reward_xp: Label
 var _skip_button: Button
 var _action_button: Button
-var _skip_dialog: ConfirmationDialog
+var _skip_dialog: ConfirmDialog
 var _goal_chip: PanelContainer
 var _goal_label: Label
 var _highlight: Control
@@ -315,20 +306,17 @@ func _show_celebration(celebration: Dictionary) -> void:
 func _set_speaker(speaker_id: String) -> void:
 	var speaker: Resident = Onboarding.get_lead_resident() if speaker_id == SPEAKER_LEAD else null
 	_speaker_label.text = speaker.first_name if speaker != null else ""
-	var style: StyleBoxFlat = _speaker_dot.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = speaker.colour if speaker != null else HIGHLIGHT_COLOUR
+	_speaker_label.visible = speaker != null
+	_portrait.texture = UiIcons.get_portrait(speaker.colour, speaker.hair_colour, speaker.has_long_hair()) if speaker != null \
+		else UiIcons.get_icon("sparkle")
 
 
 func _apply_minimised() -> void:
 	var compact: bool = _minimised or _squeezed
 	_body.visible = not compact
-	_minimise_button.text = EXPAND_TEXT if _minimised else MINIMISE_TEXT
+	_minimise_button.icon = UiIcons.get_icon("plus" if _minimised else "minus")
+	_minimise_button.tooltip_text = EXPAND_TOOLTIP if _minimised else MINIMISE_TOOLTIP
 	_minimise_button.visible = not _squeezed or _minimised
-	# Compact, the header shows the goal itself so it still says what to do.
-	if compact and not _title_label.text.is_empty():
-		_speaker_label.text = _title_label.text
-	elif not _showing_finish:
-		_set_speaker(String(Onboarding.get_current_step().get("speaker", "")))
 
 
 # --- Next goal ---------------------------------------------------------------
@@ -342,7 +330,7 @@ func _refresh_goal() -> void:
 		_goal_chip.hide()
 		return
 	var goal: String = NextGoal.suggest(_city_map, String(_family_goal.call()) if _family_goal.is_valid() else "")
-	_goal_label.text = GOAL_PREFIX + goal
+	_goal_label.text = goal
 	_goal_chip.visible = not goal.is_empty()
 
 
@@ -353,24 +341,25 @@ func _place_panels() -> void:
 	var top: float = _hud.get_bottom_edge() if _hud != null else 0.0
 	if _top_edge.is_valid():
 		top = maxf(top, float(_top_edge.call()))
-	top += HUD_GAP
-	_fit_panel(_bubble, screen, top, MAX_BUBBLE_WIDTH)
-	_fit_panel(_goal_chip, screen, top, MAX_CHIP_WIDTH)
+	top += UiStyle.px(HUD_GAP)
+	_fit_panel(_bubble, screen, top)
+	_fit_panel(_goal_chip, screen, top)
 
 
-func _fit_panel(panel: PanelContainer, screen: Vector2, top: float, max_width: float) -> void:
+func _fit_panel(panel: PanelContainer, screen: Vector2, top: float) -> void:
 	# Upright phones get the full width: a narrower bubble would leave an
 	# unusable sliver beside it and make the text run longer.
-	var full_width: float = screen.x - SCREEN_MARGIN * 2.0
+	var margin: float = UiStyle.px(UiStyle.SCREEN_MARGIN)
+	var full_width: float = screen.x - margin * 2.0
 	var upright_phone: bool = screen.y > screen.x and not UiScale.is_roomy()
-	var width: float = full_width if upright_phone else minf(max_width, full_width)
+	var width: float = full_width if upright_phone else minf(UiStyle.px(MAX_WIDTH), full_width)
 	if panel == _bubble and not is_equal_approx(width, panel.custom_minimum_size.x):
 		_remeasure()
-	panel.position = Vector2(SCREEN_MARGIN, top)
+	panel.position = Vector2(margin, top)
 	panel.custom_minimum_size.x = width
 	panel.size = Vector2(width, 0.0)
 	if panel == _bubble:
-		_fit_footer(width - ThemeBuilder.PANEL_PADDING * 2.0)
+		_fit_footer(width - UiStyle.px(BUBBLE_PADDING.x) * 2.0)
 		_update_squeeze(top)
 
 
@@ -420,7 +409,7 @@ func _update_highlight(delta: float) -> void:
 	if not show_it:
 		return
 	_pulse_time += delta
-	var rect: Rect2 = target.get_global_rect().grow(HIGHLIGHT_GROW)
+	var rect: Rect2 = target.get_global_rect().grow(UiStyle.px(HIGHLIGHT_GROW))
 	if _highlight.position != rect.position or _highlight.size != rect.size:
 		_highlight.position = rect.position
 		_highlight.size = rect.size
@@ -431,115 +420,90 @@ func _update_highlight(delta: float) -> void:
 # --- Building the UI ---------------------------------------------------------
 
 func _build_bubble() -> void:
-	_bubble = _compact_panel()
+	_bubble = PanelContainer.new()
+	_bubble.add_theme_stylebox_override(&"panel", ThemeBuilder.panel_box(BUBBLE_PADDING))
 	add_child(_bubble)
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 6)
+	var rows: VBoxContainer = UiKit.column(LINE_GAP)
 	_bubble.add_child(rows)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	var header: HBoxContainer = UiKit.row()
 	rows.add_child(header)
-	_speaker_dot = Panel.new()
-	_speaker_dot.custom_minimum_size = SPEAKER_DOT_SIZE
-	_speaker_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var dot_style: StyleBoxFlat = StyleBoxFlat.new()
-	dot_style.set_corner_radius_all(int(SPEAKER_DOT_SIZE.x / 2.0))
-	_speaker_dot.add_theme_stylebox_override("panel", dot_style)
-	header.add_child(_speaker_dot)
-	_speaker_label = _label(SMALL_FONT_SIZE)
-	_speaker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_speaker_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_speaker_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	header.add_child(_speaker_label)
-	_counter_label = _label(SMALL_FONT_SIZE)
-	_counter_label.theme_type_variation = &"Caption"
-	_counter_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	header.add_child(_counter_label)
-	_minimise_button = Button.new()
-	_minimise_button.custom_minimum_size = Vector2(48, 48)
+	_portrait = UiKit.portrait(null, PORTRAIT_SIZE)
+	header.add_child(_portrait)
+	var words: VBoxContainer = UiKit.column(0.0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(words)
+	var name_row: HBoxContainer = UiKit.row()
+	words.add_child(name_row)
+	_speaker_label = UiKit.label("", &"Caption")
+	name_row.add_child(_speaker_label)
+	_counter_label = UiKit.label("", &"Caption")
+	name_row.add_child(_counter_label)
+	_title_label = UiKit.paragraph("", &"Strong")
+	words.add_child(_title_label)
+	_minimise_button = UiKit.icon_button("minus", MINIMISE_TOOLTIP)
+	_minimise_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_minimise_button.pressed.connect(_on_minimise_pressed)
 	header.add_child(_minimise_button)
 
-	_body = VBoxContainer.new()
-	_body.add_theme_constant_override("separation", 6)
+	_body = UiKit.column(LINE_GAP)
 	rows.add_child(_body)
-	_celebration_label = _label(SMALL_FONT_SIZE)
-	_celebration_label.add_theme_color_override("font_color", CELEBRATION_COLOUR)
+	_celebration_label = UiKit.paragraph("", &"SmallStrong")
+	_celebration_label.add_theme_stylebox_override(&"normal", _celebration_box())
 	_celebration_label.hide()
 	_body.add_child(_celebration_label)
-	_title_label = _label(TITLE_FONT_SIZE)
-	_body.add_child(_title_label)
-	_text_label = _label(TEXT_FONT_SIZE)
+	_text_label = UiKit.paragraph("")
 	_body.add_child(_text_label)
 
 	_footer = BoxContainer.new()
 	_body.add_child(_footer)
-	_reward_row = HBoxContainer.new()
+	_reward_row = UiKit.row(LINE_GAP)
 	_footer.add_child(_reward_row)
-	var caption: Label = _label(SMALL_FONT_SIZE)
-	caption.text = REWARD_CAPTION
-	caption.theme_type_variation = &"Caption"
-	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_reward_row.add_child(caption)
+	_reward_row.add_child(UiIcons.create_rect("gift", GIFT_SIZE))
 	_reward_amounts = CostRow.new()
 	_reward_row.add_child(_reward_amounts)
-	_reward_xp = _label(SMALL_FONT_SIZE)
-	_reward_xp.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_reward_xp = UiKit.label("", &"SmallStrong")
 	_reward_row.add_child(_reward_xp)
 
-	var buttons: HBoxContainer = HBoxContainer.new()
+	var buttons: HBoxContainer = UiKit.row()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_footer.add_child(buttons)
-	_skip_button = Button.new()
-	_skip_button.text = SKIP_TEXT
+	_skip_button = UiKit.button(SKIP_TEXT, &"GhostButton")
 	_skip_button.pressed.connect(_on_skip_pressed)
 	buttons.add_child(_skip_button)
-	_action_button = Button.new()
-	_action_button.theme_type_variation = &"AccentButton"
+	_action_button = UiKit.button("", &"AccentButton")
 	_action_button.pressed.connect(_on_action_pressed)
 	buttons.add_child(_action_button)
 
 
+## The green strip behind the "Done!" line.
+func _celebration_box() -> StyleBoxFlat:
+	var box: StyleBoxFlat = ThemeBuilder.flat(UiStyle.tint(UiStyle.POSITIVE), UiStyle.INSET_RADIUS)
+	ThemeBuilder.set_padding(box, ThemeBuilder.CHIP_PADDING)
+	return box
+
+
 func _build_goal_chip() -> void:
-	_goal_chip = _compact_panel()
+	_goal_chip = PanelContainer.new()
+	_goal_chip.add_theme_stylebox_override(&"panel", ThemeBuilder.chip_box(CHIP_PADDING))
 	_goal_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_goal_chip.hide()
 	add_child(_goal_chip)
-	_goal_label = _label(SMALL_FONT_SIZE)
-	_goal_chip.add_child(_goal_label)
+	var row: HBoxContainer = UiKit.row(LINE_GAP)
+	_goal_chip.add_child(row)
+	row.add_child(UiIcons.create_rect("sparkle", UiStyle.ICON))
+	row.add_child(UiKit.label(GOAL_PREFIX, &"Overline"))
+	_goal_label = UiKit.paragraph("", &"SmallStrong")
+	_goal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_goal_label)
 
 
 func _build_skip_dialog() -> void:
-	_skip_dialog = ConfirmationDialog.new()
-	_skip_dialog.title = SKIP_DIALOG_TITLE
-	_skip_dialog.dialog_text = SKIP_DIALOG_TEXT
-	_skip_dialog.dialog_autowrap = true
-	_skip_dialog.ok_button_text = SKIP_DIALOG_OK
-	_skip_dialog.cancel_button_text = SKIP_DIALOG_CANCEL
+	_skip_dialog = ConfirmDialog.new(SKIP_DIALOG_TITLE, SKIP_DIALOG_TEXT, SKIP_DIALOG_OK, SKIP_DIALOG_CANCEL, false)
 	_skip_dialog.confirmed.connect(Onboarding.skip)
 	add_child(_skip_dialog)
-
-
-func _compact_panel() -> PanelContainer:
-	var panel: PanelContainer = PanelContainer.new()
-	var base_style: StyleBox = panel.get_theme_stylebox("panel")
-	if base_style is StyleBoxFlat:
-		var style: StyleBoxFlat = base_style.duplicate()
-		style.content_margin_left = PANEL_PADDING.x
-		style.content_margin_right = PANEL_PADDING.x
-		style.content_margin_top = PANEL_PADDING.y
-		style.content_margin_bottom = PANEL_PADDING.y
-		panel.add_theme_stylebox_override("panel", style)
-	return panel
-
-
-func _label(font_size: int) -> Label:
-	var label: Label = Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", font_size)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return label
 
 
 # --- Buttons -----------------------------------------------------------------
@@ -553,7 +517,7 @@ func _on_action_pressed() -> void:
 
 
 func _on_skip_pressed() -> void:
-	_skip_dialog.popup_centered(Vector2i(roundi(MAX_BUBBLE_WIDTH), 0))
+	_skip_dialog.open()
 
 
 func _on_minimise_pressed() -> void:
@@ -571,9 +535,8 @@ class _OutlineDrawer:
 		hide()
 
 	func _draw() -> void:
-		var box: StyleBoxFlat = StyleBoxFlat.new()
+		var box: StyleBoxFlat = ThemeBuilder.flat(Color.TRANSPARENT, UiStyle.BUTTON_RADIUS + HIGHLIGHT_GROW)
 		box.draw_center = false
-		box.border_color = HIGHLIGHT_COLOUR
-		box.set_border_width_all(int(HIGHLIGHT_WIDTH))
-		box.set_corner_radius_all(int(size.y / 3.0))
+		box.border_color = UiStyle.ACCENT
+		box.set_border_width_all(UiStyle.pxi(HIGHLIGHT_WIDTH))
 		draw_style_box(box, Rect2(Vector2.ZERO, size))

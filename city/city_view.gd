@@ -23,6 +23,7 @@ const OUTSKIRTS_MARGIN_CELLS: int = 30
 const OUTSKIRTS_DROP: float = 0.02
 
 ## How far above a building's top the warning marker floats.
+const WARNING_ICON: String = "warning"
 const WARNING_MARKER_GAP: float = 0.5
 
 ## Extra height for buildings with a pitched roof or canopy above "height".
@@ -94,9 +95,9 @@ func _build_ground() -> void:
 	add_child(outskirts)
 
 
-## A "!" over each building that needs a road but has none. Play
+## A warning sign over each building that needs a road but has none. Play
 ## buildings show "no road" on their floating badge instead
-## ([MinigameMarkers]), so there is never a "!" on top of a badge.
+## ([MinigameMarkers]), so there is never a sign on top of a badge.
 func _update_warning_markers() -> void:
 	var wanted: Dictionary = {}
 	for building: Dictionary in _city_map.get_buildings():
@@ -109,7 +110,9 @@ func _update_warning_markers() -> void:
 			_warning_markers.erase(origin)
 	for origin: Vector2i in wanted:
 		if not _warning_markers.has(origin):
-			_warning_markers[origin] = PlaceholderArt.create_warning_marker()
+			var warning: WorldTag = WorldTag.new(WorldTag.Priority.WARNING)
+			warning.icon_name = WARNING_ICON
+			_warning_markers[origin] = warning
 			_markers_root.add_child(_warning_markers[origin])
 		_warning_markers[origin].position = wanted[origin]
 

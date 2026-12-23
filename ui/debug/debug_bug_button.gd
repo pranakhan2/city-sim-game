@@ -14,23 +14,16 @@ extends Control
 ## Tapped (not dragged): open or close the panel.
 signal tapped
 
-## Diameter of the button (comfortably above the 48 px touch minimum).
-const BUTTON_SIZE: Vector2 = Vector2(64, 64)
-
 ## Default spot as a share of the screen: right edge, a little below centre.
 const DEFAULT_POSITION: Vector2 = Vector2(1.0, 0.62)
 
 ## A press that moves further than this (pixels) is a drag, not a tap.
 const DRAG_THRESHOLD: float = 14.0
 
-## Gap kept from the safe area's edges.
-const EDGE_MARGIN: float = 8.0
-
 ## Look.
-const FILL_COLOUR: Color = Color(0.85, 0.22, 0.25, 0.85)
-const RIM_COLOUR: Color = Color(1, 1, 1, 0.9)
-const BUG_COLOUR: Color = Color(1, 1, 1)
-const RIM_WIDTH: float = 3.0
+const FILL_COLOUR: Color = UiStyle.NEGATIVE
+const RIM_COLOUR: Color = UiStyle.INK
+const BUG_COLOUR: Color = UiStyle.SURFACE
 
 var _pointer: MinigamePointer = MinigamePointer.new()
 var _press_position: Vector2 = Vector2.ZERO
@@ -39,8 +32,8 @@ var _dragging: bool = false
 
 
 func _ready() -> void:
-	custom_minimum_size = BUTTON_SIZE
-	size = BUTTON_SIZE
+	custom_minimum_size = Vector2.ONE * UiStyle.touch()
+	size = custom_minimum_size
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	tooltip_text = "Debug tools (F3)"
 	get_viewport().size_changed.connect(_restore_position)
@@ -77,9 +70,10 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var centre: Vector2 = size / 2.0
-	var radius: float = minf(size.x, size.y) / 2.0 - RIM_WIDTH
+	var rim: float = UiStyle.px(UiStyle.BORDER)
+	var radius: float = minf(size.x, size.y) / 2.0 - rim
 	draw_circle(centre, radius, FILL_COLOUR)
-	draw_arc(centre, radius, 0.0, TAU, 40, RIM_COLOUR, RIM_WIDTH, true)
+	draw_arc(centre, radius, 0.0, TAU, 40, RIM_COLOUR, rim, true)
 	_draw_bug(centre, radius * 0.5)
 
 
@@ -116,6 +110,6 @@ func _remember_position() -> void:
 func _clamped(top_left: Vector2) -> Vector2:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
-	var low: Vector2 = Vector2(float(insets["left"]), float(insets["top"])) + Vector2.ONE * EDGE_MARGIN
-	var high: Vector2 = screen - Vector2(float(insets["right"]), float(insets["bottom"])) - size - Vector2.ONE * EDGE_MARGIN
+	var low: Vector2 = Vector2(float(insets["left"]), float(insets["top"])) + Vector2.ONE * UiStyle.px(UiStyle.GAP)
+	var high: Vector2 = screen - Vector2(float(insets["right"]), float(insets["bottom"])) - size - Vector2.ONE * UiStyle.px(UiStyle.GAP)
 	return top_left.clamp(low, high.max(low))

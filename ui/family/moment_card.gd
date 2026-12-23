@@ -27,14 +27,12 @@ const KIND_MOVED_IN: String = "moved_in"
 ## Above cards (11), the guide (12) and household panels (13); below toasts (20).
 const MOMENT_LAYER: int = 14
 
-## Dim behind the card (softer and darker for a farewell).
-const DIM_COLOUR: Color = Color(0.05, 0.06, 0.1, 0.45)
-const FAREWELL_DIM_COLOUR: Color = Color(0.04, 0.05, 0.08, 0.6)
+## Veil behind the card for a farewell (darker; others use the usual one).
+const FAREWELL_DIM_COLOUR: Color = Color(0.1, 0.08, 0.16, 0.68)
 
-## Card width (shrinks on narrow screens) and art height.
-const CARD_WIDTH: float = 560.0
-const SCREEN_MARGIN: float = 24.0
-const ART_HEIGHT: float = 150.0
+## Card width (shrinks on narrow screens) and art height (points).
+const CARD_WIDTH: float = 360.0
+const ART_HEIGHT: float = 116.0
 
 ## Seconds for the card to appear / go.
 const APPEAR_SECONDS: float = 0.45
@@ -44,14 +42,11 @@ const APPEAR_START_SCALE: float = 0.88
 ## Default button label.
 const DEFAULT_BUTTON: String = "Lovely"
 
-var _dim: ColorRect
-var _centre: CenterContainer
-var _panel: PanelContainer
+var _dialog: PaperDialog
 var _art: MomentArt
-var _title: Label
 var _text: Label
 var _button: Button
-## Moments waiting: {"kind", "title", "text", "button", "colours"}.
+## Moments waiting: {"kind", "title", "text", "button", "portraits"}.
 var _queue: Array[Dictionary] = []
 var _current: Dictionary = {}
 
@@ -59,14 +54,13 @@ var _current: Dictionary = {}
 func _ready() -> void:
 	layer = MOMENT_LAYER
 	_build()
-	get_viewport().size_changed.connect(_fit)
 	hide()
 
 
-## Queues a moment. [param colours] tint the animation (the people it is
-## about). Shown at once if nothing else is showing.
-func show_moment(kind: String, title: String, text: String, button_text: String = DEFAULT_BUTTON, colours: Array[Color] = []) -> void:
-	_queue.append({"kind": kind, "title": title, "text": text, "button": button_text, "colours": colours})
+## Queues a moment. [param portraits] show the people it is
+## about. Shown at once if nothing else is showing.
+func show_moment(kind: String, title: String, text: String, button_text: String = DEFAULT_BUTTON, portraits: Array[Texture2D] = []) -> void:
+	_queue.append({"kind": kind, "title": title, "text": text, "button": button_text, "portraits": portraits})
 	if _current.is_empty():
 		_show_next()
 
@@ -94,20 +88,19 @@ func _show_next() -> void:
 		return
 	_current = _queue.pop_front()
 	var kind: String = String(_current["kind"])
-	_dim.color = FAREWELL_DIM_COLOUR if kind == KIND_FAREWELL else DIM_COLOUR
-	_title.text = String(_current["title"])
+	_dialog.dim.color = FAREWELL_DIM_COLOUR if kind == KIND_FAREWELL else UiStyle.DIM
+	_dialog.set_title(String(_current["title"]))
 	_text.text = String(_current["text"])
 	_button.text = String(_current["button"])
 	_button.disabled = false
-	_art.play(kind, _current["colours"])
+	_art.play(kind, _current["portraits"])
 	show()
-	_fit()
-	_panel.pivot_offset = _panel.size / 2.0
-	_panel.scale = Vector2.ONE * APPEAR_START_SCALE
-	_panel.modulate.a = 0.0
+	_dialog.panel.pivot_offset = _dialog.panel.size / 2.0
+	_dialog.panel.scale = Vector2.ONE * APPEAR_START_SCALE
+	_dialog.panel.modulate.a = 0.0
 	var tween: Tween = create_tween().set_parallel()
-	tween.tween_property(_panel, "scale", Vector2.ONE, APPEAR_SECONDS).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(_panel, "modulate:a", 1.0, APPEAR_SECONDS)
+	tween.tween_property(_dialog.panel, "scale", Vector2.ONE, APPEAR_SECONDS).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_dialog.panel, "modulate:a", 1.0, APPEAR_SECONDS)
 
 
 func _on_button_pressed() -> void:
@@ -116,49 +109,21 @@ func _on_button_pressed() -> void:
 	_button.disabled = true
 	var kind: String = String(_current.get("kind", ""))
 	var tween: Tween = create_tween()
-	tween.tween_property(_panel, "modulate:a", 0.0, CLOSE_SECONDS)
+	tween.tween_property(_dialog.panel, "modulate:a", 0.0, CLOSE_SECONDS)
 	tween.tween_callback(func() -> void:
 		moment_closed.emit(kind)
 		_show_next())
 
 
 func _build() -> void:
-	_dim = ColorRect.new()
-	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_dim)
-	_centre = CenterContainer.new()
-	_centre.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_centre)
-	_panel = PanelContainer.new()
-	_centre.add_child(_panel)
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
-	_panel.add_child(column)
+	_dialog = PaperDialog.new("", CARD_WIDTH)
+	add_child(_dialog)
 	_art = MomentArt.new()
-	_art.custom_minimum_size.y = ART_HEIGHT
-	column.add_child(_art)
-	_title = Label.new()
-	_title.theme_type_variation = &"HeaderMedium"
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_title)
-	_text = Label.new()
-	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_art.custom_minimum_size.y = UiStyle.px(ART_HEIGHT)
+	_dialog.body.add_child(_art)
+	_text = UiKit.centred("")
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_text)
-	_button = Button.new()
-	_button.theme_type_variation = &"AccentButton"
-	_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_button.custom_minimum_size.x = 220.0
+	_dialog.body.add_child(_text)
+	_button = UiKit.button("", &"AccentButton")
 	_button.pressed.connect(_on_button_pressed)
-	column.add_child(_button)
-
-
-func _fit() -> void:
-	var screen: Vector2 = get_viewport().get_visible_rect().size
-	var width: float = minf(CARD_WIDTH, screen.x - SCREEN_MARGIN * 2.0)
-	_panel.custom_minimum_size.x = width
-	_title.custom_minimum_size.x = width - SCREEN_MARGIN * 2.0
-	_text.custom_minimum_size.x = width - SCREEN_MARGIN * 2.0
+	_dialog.footer.add_child(_button)

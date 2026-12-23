@@ -24,17 +24,19 @@ signal child_pressed
 ## Same layer as the building info card and member card.
 const PANEL_LAYER: int = 11
 
-const MAX_WIDTH: float = 860.0
-
-## Colour dot at the start of each row.
-const DOT_SIZE: Vector2 = Vector2(28, 28)
+## Layout in points: widest the panel gets, portraits, row padding, the
+## little bar of the lowest need, and gaps.
+const MAX_WIDTH: float = 520.0
+const PORTRAIT_SIZE: float = 38.0
+const ROW_PADDING: Vector2 = Vector2(9.0, 5.0)
+const ROW_GAP: float = 6.0
+const NEED_BAR_WIDTH: float = 54.0
 
 const CLOSE_TEXT: String = "Close"
 const PEOPLE_TEXT: String = "People"
 const TREE_TEXT: String = "Family tree"
 const CHILD_TEXT: String = "Grow the family"
-## "Ada - Content - lowest: Hunger 41"
-const ROW_FORMAT: String = "%s  -  %s  -  lowest: %s %d"
+const LOWEST_FORMAT: String = "Lowest: %s %d"
 
 var _sheet: BottomSheet
 var _panel: PanelContainer
@@ -48,41 +50,41 @@ func _ready() -> void:
 	_sheet = BottomSheet.new()
 	add_child(_sheet)
 	_panel = PanelContainer.new()
-	_sheet.add_panel(_panel, func() -> float: return MAX_WIDTH)
-	var column: VBoxContainer = VBoxContainer.new()
+	_sheet.add_panel(_panel, func() -> float: return UiStyle.px(MAX_WIDTH))
+	var column: VBoxContainer = UiKit.column()
 	_panel.add_child(column)
-	_title = Label.new()
-	_title.theme_type_variation = &"HeaderMedium"
-	column.add_child(_title)
-	_summary = Label.new()
-	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_summary)
-	_rows = VBoxContainer.new()
+	var header: HBoxContainer = UiKit.row()
+	column.add_child(header)
+	var words: VBoxContainer = UiKit.column(0.0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(words)
+	_title = UiKit.ellipsis("", &"HeaderMedium")
+	words.add_child(_title)
+	_summary = UiKit.paragraph("", &"Caption")
+	words.add_child(_summary)
+	var close_button: Button = UiKit.icon_button("close", CLOSE_TEXT)
+	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close_button.pressed.connect(close)
+	header.add_child(close_button)
+	_rows = UiKit.column(ROW_GAP)
 	column.add_child(_rows)
 	var buttons: HFlowContainer = HFlowContainer.new()
-	buttons.alignment = FlowContainer.ALIGNMENT_END
 	column.add_child(buttons)
-	for entry: Array in [[PEOPLE_TEXT, people_pressed], [TREE_TEXT, tree_pressed], [CHILD_TEXT, child_pressed]]:
-		var button: Button = Button.new()
-		button.text = String(entry[0])
-		button.pressed.connect((entry[1] as Signal).emit)
+	for entry: Array in [[PEOPLE_TEXT, "people", people_pressed], [TREE_TEXT, "tree", tree_pressed], [CHILD_TEXT, "gift", child_pressed]]:
+		var button: Button = UiKit.action_button(String(entry[0]), String(entry[1]))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect((entry[2] as Signal).emit)
 		buttons.add_child(button)
-	var close_button: Button = Button.new()
-	close_button.text = CLOSE_TEXT
-	close_button.pressed.connect(close)
-	buttons.add_child(close_button)
 	hide()
 
 
 ## Shows (or refreshes) the panel. [param summary] is e.g.
 ## "Happiness 78% - Content". Each entry of [param members] is
-## {"id", "name" (e.g. "Maya, 34"), "colour": Color, "mood", "lowest_need_name", "lowest_value"}.
+## {"id", "name" (e.g. "Maya, 34"), "portrait": Texture2D, "mood", "lowest_need", "lowest_need_name", "lowest_value"}.
 func show_family(title: String, summary: String, members: Array[Dictionary]) -> void:
 	_title.text = title
 	_summary.text = summary
-	for child: Node in _rows.get_children():
-		_rows.remove_child(child)
-		child.queue_free()
+	UiKit.clear(_rows)
 	for member: Dictionary in members:
 		_rows.add_child(_member_row(member))
 	if not visible: AudioManager.play("panel_open")
@@ -104,21 +106,25 @@ func get_covered_height() -> float:
 	return maxf(0.0, _panel.get_viewport_rect().size.y - _panel.get_global_rect().position.y)
 
 
-func _member_row(member: Dictionary) -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	var dot: Panel = Panel.new()
-	dot.custom_minimum_size = DOT_SIZE
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var circle: StyleBoxFlat = StyleBoxFlat.new()
-	circle.bg_color = member.get("colour", Color.GRAY)
-	circle.set_corner_radius_all(int(DOT_SIZE.x / 2.0))
-	dot.add_theme_stylebox_override("panel", circle)
-	row.add_child(dot)
-	var button: Button = Button.new()
-	button.text = ROW_FORMAT % [member.get("name", ""), member.get("mood", ""), member.get("lowest_need_name", ""), int(member.get("lowest_value", 0))]
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+## A button for one resident: portrait, name and mood, and their lowest need.
+func _member_row(member: Dictionary) -> Button:
+	var row: HBoxContainer = UiKit.row()
+	row.add_child(UiKit.portrait(member.get("portrait"), PORTRAIT_SIZE))
+	var words: VBoxContainer = UiKit.column(0.0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	words.add_child(UiKit.ellipsis(String(member.get("name", "")), &"Strong"))
+	words.add_child(UiKit.ellipsis(String(member.get("mood", "")), &"Caption"))
+	var lowest: float = float(member.get("lowest_value", 0.0))
+	var need: VBoxContainer = UiKit.column(UiStyle.TIGHT_GAP)
+	need.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(need)
+	need.add_child(UiKit.label(LOWEST_FORMAT % [member.get("lowest_need_name", ""), int(lowest)], &"Caption"))
+	var bar: ProgressBar = UiKit.progress_bar(NEED_BAR_WIDTH, UiStyle.PRIMARY)
+	bar.value = lowest / NeedsLogic.MAX_VALUE
+	need.add_child(bar)
+	row.add_child(UiIcons.create_rect(String(member.get("lowest_need", "")), UiStyle.ICON_LARGE))
+	var button: Button = UiKit.content_button(row, &"", ROW_PADDING)
 	button.pressed.connect(member_chosen.emit.bind(String(member.get("id", ""))))
-	row.add_child(button)
-	return row
+	return button

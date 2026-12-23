@@ -75,7 +75,7 @@ static func _build(container: VBoxContainer) -> void:
 	var log_label: Label = DebugPanel.add_live_label(container, func() -> String:
 		var entries: PackedStringArray = DebugMode.get_log_entries()
 		return LOG_EMPTY if entries.is_empty() else "\n".join(entries))
-	log_label.add_theme_font_size_override(&"font_size", DebugPanel.FONT_SIZE - 4)
+	log_label.add_theme_font_size_override(&"font_size", UiStyle.pxi(UiStyle.SMALL))
 	container.add_child(DebugPanel.make_button_row([
 		[CLEAR_LOG_TEXT, DebugMode.clear_log],
 		[PRINT_LOG_TEXT, func() -> void: print("\n".join(DebugMode.get_log_entries()))],

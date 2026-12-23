@@ -1,4 +1,5 @@
-## The boot splash: the game logo builds itself on a twilight background,
+## The boot splash: the game logo builds itself on a twilight background
+## over a scalloped strip of paper (the main menu's paper sheets),
 ## then glides into its place on the main menu while the background fades
 ## away to reveal the menu.
 ##
@@ -25,7 +26,7 @@ signal finished
 ## Background colour - keep equal to application/boot_splash/bg_color.
 const BACKGROUND_COLOUR: Color = Color(0.13, 0.15, 0.25)
 ## Colour of the soft glow behind the logo.
-const GLOW_COLOUR: Color = Color(0.3, 0.32, 0.5, 0.85)
+const GLOW_COLOUR: Color = Color(0.36, 0.33, 0.55, 0.8)
 ## Star colour (alpha twinkles).
 const STAR_COLOUR: Color = Color(1.0, 0.95, 0.8)
 
@@ -38,9 +39,9 @@ const HOLD_SECONDS: float = 0.45
 ## Length of the glide into the menu (normal, and after a skip).
 const OUTRO_SECONDS: float = 0.7
 const OUTRO_SKIP_SECONDS: float = 0.45
-## Logo width as a share of the screen width, and its largest width (px).
+## Logo width as a share of the screen width, and its largest width (points).
 const LOGO_WIDTH_RATIO: float = 0.84
-const LOGO_MAX_WIDTH: float = 900.0
+const LOGO_MAX_WIDTH: float = 640.0
 ## Glow size as a multiple of the logo width, and its fade-in time.
 const GLOW_SIZE_RATIO: float = 1.5
 const GLOW_FADE_SECONDS: float = 0.6
@@ -54,11 +55,17 @@ const STAR_MIN_RADIUS: float = 1.2
 const STAR_MAX_RADIUS: float = 2.8
 const STAR_TWINKLE_SPEED: float = 2.2
 
+## The paper hill along the bottom: how much of the screen it covers, and
+## how far (points) it slides up from below while the logo builds itself.
+const PAPER_HEIGHT_RATIO: float = 0.16
+const PAPER_RISE: float = 90.0
+
 ## Set once the splash has been shown in this run of the game.
 static var _has_played: bool = false
 
 var _background: Control
 var _glow: TextureRect
+var _paper: Control
 var _logo: GameLogo
 ## Where the logo should end up (the menu's own logo).
 var _target_logo: GameLogo
@@ -116,6 +123,7 @@ func skip() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_background.queue_redraw()
+	_paper.queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -146,6 +154,11 @@ func _build_background() -> void:
 	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glow.modulate.a = 0.0
 	_background.add_child(_glow)
+	_paper = Control.new()
+	_paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_paper.draw.connect(_draw_paper)
+	_background.add_child(_paper)
 
 
 func _make_glow_texture() -> GradientTexture2D:
@@ -175,7 +188,7 @@ func _layout() -> void:
 	if _outro_running:
 		return
 	var screen: Vector2 = size
-	var width: float = minf(screen.x * LOGO_WIDTH_RATIO, LOGO_MAX_WIDTH)
+	var width: float = minf(screen.x * LOGO_WIDTH_RATIO, UiStyle.px(LOGO_MAX_WIDTH))
 	var logo_size: Vector2 = GameLogo.DESIGN_SIZE * (width / GameLogo.DESIGN_SIZE.x)
 	_logo.size = logo_size
 	_logo.position = (screen - logo_size) / 2.0
@@ -193,7 +206,12 @@ func _draw_background() -> void:
 		var colour: Color = STAR_COLOUR
 		# Each star twinkles at its own phase, and they fade in with the glow.
 		colour.a = (0.45 + 0.55 * sin(_time * STAR_TWINKLE_SPEED + index * 1.7)) * _glow.modulate.a
-		_background.draw_circle(Vector2(star.x, star.y) * size, star.z, colour, true, -1.0, true)
+		_background.draw_circle(Vector2(star.x, star.y) * size, UiStyle.px(star.z), colour, true, -1.0, true)
+
+
+func _draw_paper() -> void:
+	var paper_top: float = size.y * (1.0 - PAPER_HEIGHT_RATIO) + UiStyle.px(PAPER_RISE) * (1.0 - _glow.modulate.a)
+	PaperEdge.draw_sheet(_paper, PaperEdge.Covers.BOTTOM, paper_top, size)
 
 
 # --- Outro -----------------------------------------------------------------------

@@ -28,28 +28,31 @@ signal closed
 ## Same layer as the member card and building info card.
 const CARD_LAYER: int = 11
 
-const MAX_WIDTH: float = 1000.0
-const SWATCH_SIZE: Vector2 = Vector2(32, 32)
-const BAR_HEIGHT: float = 18.0
-## Colour of requirement lines ("needs Cosy home comfort").
-const MISSING_COLOUR: Color = Color(0.72, 0.38, 0.12)
+## Layout in points: widest the card gets, portrait, stage name column,
+## relationship bar and the gap between lines.
+const MAX_WIDTH: float = 560.0
+const PORTRAIT_SIZE: float = 54.0
+const BAR_WIDTH: float = 60.0
+const LINE_GAP: float = 1.0
 
 const CLOSE_TEXT: String = "Close"
 const HELLO_TEXT: String = "Say hello"
 const FOLLOW_TEXT: String = "Follow"
 const STOP_FOLLOW_TEXT: String = "Stop following"
-const MISSING_PREFIX: String = "- "
+const ACTOR_TOOLTIP: String = "Who is doing the talking - tap to switch"
 
 var _sheet: BottomSheet
 var _panel: PanelContainer
-var _swatch: Panel
+var _portrait: TextureRect
 var _title: Label
 var _subtitle: Label
+var _trait: Label
 var _actor_button: Button
-var _stage: Label
+var _stage: PanelContainer
+var _hearts: HBoxContainer
 var _bar: ProgressBar
 var _hint: Label
-var _missing: Label
+var _missing: VBoxContainer
 var _buttons: HFlowContainer
 var _follow_button: Button
 
@@ -57,33 +60,37 @@ var _follow_button: Button
 func _ready() -> void:
 	layer = CARD_LAYER
 	_build()
-	get_viewport().size_changed.connect(_fit_to_screen)
 	hide()
 
 
 ## Shows (or refreshes) the card. [param data] keys:
 ## [codeblock]
-## "title", "subtitle", "colour": Color, "actor_text", "actor_switchable": bool,
+## "title", "subtitle", "trait", "portrait": Texture2D, "closeness": hearts 0..5, "actor_text", "actor_switchable": bool,
 ## "stage_name", "progress": 0..1, "hint", "missing": PackedStringArray,
 ## "hello": bool, "hello_enabled": bool,
-## "interactions": [{"id", "name", "cost": Dictionary, "enabled": bool, "note"}],
+## "interactions": [{"id", "name", "icon", "cost": Dictionary, "enabled": bool, "note"}],
 ## "action": String ("" = none), "action_enabled": bool, "following": bool
 ## [/codeblock]
 func show_person(data: Dictionary) -> void:
 	_title.text = String(data.get("title", ""))
 	_subtitle.text = String(data.get("subtitle", ""))
-	(_swatch.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = data.get("colour", Color.GRAY)
+	_trait.text = String(data.get("trait", ""))
+	_portrait.texture = data.get("portrait")
 	_actor_button.text = String(data.get("actor_text", ""))
-	_actor_button.visible = not _actor_button.text.is_empty()
-	_actor_button.disabled = not bool(data.get("actor_switchable", false))
-	_stage.text = String(data.get("stage_name", ""))
+	# With one grown-up there is nobody to switch to.
+	_actor_button.visible = bool(data.get("actor_switchable", false))
+	var closeness: int = int(data.get("closeness", 0))
+	UiKit.set_tag(_stage, String(data.get("stage_name", "")), UiStyle.HEART if closeness > 0 else UiStyle.PRIMARY)
+	UiKit.clear(_hearts)
+	_hearts.add_child(UiKit.hearts(closeness))
 	_bar.value = float(data.get("progress", 0.0))
 	_hint.text = String(data.get("hint", ""))
 	var missing: PackedStringArray = data.get("missing", PackedStringArray())
+	UiKit.clear(_missing)
 	_missing.visible = not missing.is_empty()
-	_missing.text = "\n".join(Array(missing).map(func(line: String) -> String: return MISSING_PREFIX + line))
+	for line: String in missing:
+		_missing.add_child(UiKit.missing_line(line))
 	_fill_buttons(data)
-	_fit_to_screen()
 	show()
 
 
@@ -101,143 +108,97 @@ func get_covered_height() -> float:
 	return maxf(0.0, _panel.get_viewport_rect().size.y - _panel.get_global_rect().position.y)
 
 
-## Presses the button whose text is [param text] (tools / tests).
+## Presses the button called [param text] (tools / tests).
 func press_button(text: String) -> bool:
-	for child: Node in _buttons.get_children():
-		var button: Button = _find_button(child)
-		if button != null and button.text == text and not button.disabled:
+	for button: Button in _buttons.get_children():
+		if button.tooltip_text == text and not button.disabled:
 			button.pressed.emit()
 			return true
 	return false
 
 
 func _fill_buttons(data: Dictionary) -> void:
-	for child: Node in _buttons.get_children():
-		_buttons.remove_child(child)
-		child.queue_free()
+	UiKit.clear(_buttons)
 	if bool(data.get("hello", false)):
-		var hello: Button = _add_button(HELLO_TEXT, hello_pressed.emit, true)
-		hello.disabled = not bool(data.get("hello_enabled", true))
+		_add_button(HELLO_TEXT, "chat", hello_pressed.emit, bool(data.get("hello_enabled", true)), &"AccentButton")
 	for interaction: Dictionary in data.get("interactions", []):
-		var pair: HBoxContainer = HBoxContainer.new()
-		_buttons.add_child(pair)
-		var button: Button = Button.new()
-		button.text = String(interaction.get("name", ""))
-		button.disabled = not bool(interaction.get("enabled", true))
-		button.tooltip_text = String(interaction.get("note", ""))
-		var interaction_id: String = String(interaction.get("id", ""))
-		button.pressed.connect(func() -> void:
-			_lock_buttons()
-			interaction_pressed.emit(interaction_id))
-		pair.add_child(button)
-		var cost: Dictionary = interaction.get("cost", {})
-		if not cost.is_empty():
-			var price: CostRow = CostRow.new()
-			price.set_amounts(cost, true)
-			price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pair.add_child(price)
-		var note: String = String(interaction.get("note", ""))
-		if not note.is_empty():
-			var note_label: Label = Label.new()
-			note_label.text = note
-			note_label.theme_type_variation = &"Caption"
-			note_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pair.add_child(note_label)
+		_add_button(String(interaction.get("name", "")), String(interaction.get("icon", "")),
+			interaction_pressed.emit.bind(String(interaction.get("id", ""))), bool(interaction.get("enabled", true)), &"",
+			interaction.get("cost", {}), String(interaction.get("note", "")))
 	var action: String = String(data.get("action", ""))
 	if not action.is_empty():
-		var step: Button = _add_button(action, step_pressed.emit, true)
-		step.theme_type_variation = &"AccentButton"
-		step.disabled = not bool(data.get("action_enabled", false))
-	_follow_button = _add_button(STOP_FOLLOW_TEXT if bool(data.get("following", false)) else FOLLOW_TEXT, follow_pressed.emit, false)
+		_add_button(action, "heart", step_pressed.emit, bool(data.get("action_enabled", false)), &"AccentButton")
+	var following: bool = bool(data.get("following", false))
+	_follow_button.tooltip_text = STOP_FOLLOW_TEXT if following else FOLLOW_TEXT
+	_follow_button.set_pressed_no_signal(following)
 
 
-func _add_button(text: String, on_pressed: Callable, locks: bool) -> Button:
-	var button: Button = Button.new()
-	button.text = text
+func _add_button(text: String, icon_name: String, on_pressed: Callable, enabled: bool, variation: StringName, cost: Dictionary = {}, note: String = "") -> void:
+	var button: Button = UiKit.cost_button(text, icon_name, cost, note, variation)
+	UiKit.set_cost_button_enabled(button, enabled)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(func() -> void:
-		if locks:
-			_lock_buttons()
+		_lock_buttons()
 		on_pressed.call())
 	_buttons.add_child(button)
-	return button
 
 
 ## One press per refresh: the controller redraws the card afterwards.
 func _lock_buttons() -> void:
-	for child: Node in _buttons.get_children():
-		var button: Button = _find_button(child)
-		if button != null and button != _follow_button:
-			button.disabled = true
-
-
-func _find_button(node: Node) -> Button:
-	if node is Button:
-		return node
-	for child: Node in node.get_children():
-		if child is Button:
-			return child
-	return null
+	for button: Button in _buttons.get_children():
+		button.disabled = true
 
 
 func _build() -> void:
 	_sheet = BottomSheet.new()
 	add_child(_sheet)
 	_panel = PanelContainer.new()
-	_sheet.add_panel(_panel, func() -> float: return MAX_WIDTH)
-	var column: VBoxContainer = VBoxContainer.new()
+	_sheet.add_panel(_panel, func() -> float: return UiStyle.px(MAX_WIDTH))
+	var column: VBoxContainer = UiKit.column()
 	_panel.add_child(column)
-	var header: HBoxContainer = HBoxContainer.new()
-	column.add_child(header)
-	_swatch = Panel.new()
-	_swatch.custom_minimum_size = SWATCH_SIZE
-	_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var circle: StyleBoxFlat = StyleBoxFlat.new()
-	circle.set_corner_radius_all(int(SWATCH_SIZE.x / 2.0))
-	_swatch.add_theme_stylebox_override("panel", circle)
-	header.add_child(_swatch)
-	_title = Label.new()
-	_title.theme_type_variation = &"HeaderMedium"
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	header.add_child(_title)
-	_actor_button = Button.new()
-	_actor_button.pressed.connect(actor_pressed.emit)
-	header.add_child(_actor_button)
-	var close_button: Button = Button.new()
-	close_button.text = CLOSE_TEXT
-	close_button.pressed.connect(close)
-	header.add_child(close_button)
-	_subtitle = _wrapping_label(column)
-	_subtitle.theme_type_variation = &"Caption"
-	var stage_row: HBoxContainer = HBoxContainer.new()
+	_build_header(column)
+	_trait = UiKit.paragraph("", &"Caption")
+	column.add_child(_trait)
+	var stage_row: HBoxContainer = UiKit.row()
 	column.add_child(stage_row)
-	_stage = Label.new()
-	_stage.custom_minimum_size.x = 170.0
+	_stage = UiKit.tag("")
 	stage_row.add_child(_stage)
-	_bar = ProgressBar.new()
-	_bar.max_value = 1.0
-	_bar.step = 0.0
-	_bar.show_percentage = false
-	_bar.custom_minimum_size.y = BAR_HEIGHT
+	_hearts = UiKit.row(0.0)
+	stage_row.add_child(_hearts)
+	_bar = UiKit.progress_bar(BAR_WIDTH, UiStyle.HEART)
 	_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stage_row.add_child(_bar)
-	_hint = _wrapping_label(column)
-	_missing = _wrapping_label(column)
-	_missing.theme_type_variation = &"Caption"
-	_missing.add_theme_color_override("font_color", MISSING_COLOUR)
+	_actor_button = UiKit.button("")
+	_actor_button.tooltip_text = ACTOR_TOOLTIP
+	_actor_button.pressed.connect(actor_pressed.emit)
+	stage_row.add_child(_actor_button)
+	_hint = UiKit.paragraph("")
+	column.add_child(_hint)
+	_missing = UiKit.column(LINE_GAP)
+	column.add_child(_missing)
 	_buttons = HFlowContainer.new()
 	column.add_child(_buttons)
 
 
-func _fit_to_screen() -> void:
-	var width: float = minf(_sheet.get_available_width(), MAX_WIDTH)
-	for label: Label in [_subtitle, _hint, _missing]:
-		label.custom_minimum_size.x = width * 0.9
-
-
-func _wrapping_label(parent: Control) -> Label:
-	var label: Label = Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(label)
-	return label
+func _build_header(parent: Control) -> void:
+	var header: HBoxContainer = UiKit.row()
+	parent.add_child(header)
+	_portrait = UiKit.portrait(null, PORTRAIT_SIZE)
+	header.add_child(_portrait)
+	var words: VBoxContainer = UiKit.column(LINE_GAP)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(words)
+	_title = UiKit.ellipsis("", &"HeaderMedium")
+	words.add_child(_title)
+	_subtitle = UiKit.ellipsis("", &"Caption")
+	words.add_child(_subtitle)
+	_follow_button = UiKit.icon_button("follow", FOLLOW_TEXT, &"TabButton")
+	_follow_button.toggle_mode = true
+	_follow_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_follow_button.pressed.connect(follow_pressed.emit)
+	header.add_child(_follow_button)
+	var close_button: Button = UiKit.icon_button("close", CLOSE_TEXT)
+	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close_button.pressed.connect(close)
+	header.add_child(close_button)

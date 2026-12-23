@@ -43,32 +43,16 @@ const MAX_CARD_HEIGHT: float = 320.0
 const CARD_GAP_RATIO: float = 0.1
 const MIN_CARD_GAP: float = 8.0
 
-## Space around the whole screen.
-const SCREEN_MARGIN: int = 16
-
-## Height of the top row; matches the pause button so they line up.
-const TOP_ROW_HEIGHT: float = 72.0
-
-## Room left at the right of the top row for the shared pause button.
-const PAUSE_BUTTON_ROOM: float = 88.0
-
-## Font sizes.
-const TIMER_FONT_SIZE: int = 44
-const HUD_FONT_SIZE: int = 30
-const POPUP_FONT_SIZE: int = 34
-const STREAK_FONT_SIZE: int = 40
-const BANNER_FONT_SIZE: int = 48
+## Sizes of the floating texts (points).
+const POPUP_FONT_SIZE: float = 28.0
+const STREAK_FONT_SIZE: float = 30.0
 
 ## Colours.
-const HUD_TEXT_COLOUR: Color = Color(1.0, 0.95, 0.85)
-const URGENT_TEXT_COLOUR: Color = Color(1.0, 0.42, 0.3)
-const POPUP_TEXT_COLOUR: Color = Color(1.0, 0.88, 0.4)
-const STREAK_TEXT_COLOUR: Color = Color(0.55, 0.9, 1.0)
-const TEXT_OUTLINE_COLOUR: Color = Color(0.1, 0.06, 0.04)
-const TEXT_OUTLINE_SIZE: int = 8
+const POPUP_TEXT_COLOUR: Color = UiStyle.PRIMARY
+const STREAK_TEXT_COLOUR: Color = Color("#9be7ff")
 
-## Floating score text: how far it rises and how long it lives.
-const POPUP_RISE: float = 70.0
+## Floating score text: how far it rises (points) and how long it lives.
+const POPUP_RISE: float = 40.0
 const POPUP_SECONDS: float = 0.9
 
 ## Urgent timer pulse.
@@ -91,10 +75,10 @@ var _cards: Array[MemoryCard] = []
 
 var _card_area: Control
 var _fx_layer: Control
+var _hud: MinigameHud
 var _timer_label: Label
 var _score_label: Label
 var _board_label: Label
-var _star_meter: MemoryStarMeter
 var _banner: PanelContainer
 var _banner_label: Label
 var _last_whole_second: int = -1
@@ -103,6 +87,8 @@ var _last_whole_second: int = -1
 func _ready() -> void:
 	_rules.icon_pool_size = MemoryIcons.ICON_COUNT
 	_build_ui()
+	resized.connect(_fit_hud)
+	_fit_hud()
 
 
 func _process(delta: float) -> void:
@@ -125,7 +111,7 @@ func _start_game() -> void:
 	_rules.start_round()
 	_phase = Phase.PLAYING
 	_mismatch_countdown = 0.0
-	_star_meter.reset_to(0)
+	_hud.meter.setup(get_star_thresholds())
 	_banner.hide()
 	_build_board()
 	_update_hud()
@@ -185,7 +171,7 @@ func _on_match(second_index: int) -> void:
 			card.celebrate(MemoryCard.FLIP_SECONDS)
 	_show_popup("+%d" % (_rules.last_pair_points + _rules.last_streak_bonus), _card_centre(second_index), POPUP_TEXT_COLOUR, POPUP_FONT_SIZE)
 	if _rules.streak > 1:
-		_show_popup("Streak x%d!" % _rules.streak, _card_centre(second_index) + Vector2(0, -POPUP_FONT_SIZE), STREAK_TEXT_COLOUR, STREAK_FONT_SIZE)
+		_show_popup("Streak x%d!" % _rules.streak, _card_centre(second_index) + Vector2(0, -UiStyle.px(POPUP_FONT_SIZE)), STREAK_TEXT_COLOUR, STREAK_FONT_SIZE)
 	_update_hud()
 	if _rules.is_board_cleared():
 		_on_board_cleared()
@@ -300,17 +286,17 @@ func _card_centre(index: int) -> Vector2:
 # --- HUD and effects ---------------------------------------------------------
 
 func _update_hud() -> void:
-	_score_label.text = "Score %d" % _rules.score
-	_board_label.text = "Shelf %d/%d" % [_rules.board_index + 1, _rules.board_count()]
-	_star_meter.score = _rules.score
+	_score_label.text = Hud.format_amount(_rules.score)
+	_board_label.text = "%d/%d" % [_rules.board_index + 1, _rules.board_count()]
+	_hud.meter.set_score(_rules.score)
 	_update_timer()
 
 
 func _update_timer() -> void:
 	var whole_seconds: int = ceili(_rules.time_left)
-	_timer_label.text = "%d:%02d" % [whole_seconds / 60, whole_seconds % 60]
+	_timer_label.text = MinigameHud.format_time(whole_seconds)
 	var urgent: bool = _rules.time_left <= URGENT_SECONDS
-	_timer_label.add_theme_color_override("font_color", URGENT_TEXT_COLOUR if urgent else HUD_TEXT_COLOUR)
+	MinigameHud.set_low(_timer_label, urgent)
 	if urgent and whole_seconds != _last_whole_second and _phase == Phase.PLAYING:
 		_pulse_control(_timer_label)
 		AudioManager.play("timer_tick")
@@ -325,17 +311,15 @@ func _pulse_control(control: Control) -> void:
 	tween.tween_property(control, "scale", Vector2.ONE, BANNER_POP_SECONDS * 0.7)
 
 
-func _show_popup(text: String, centre: Vector2, colour: Color, font_size: int) -> void:
-	var popup: Label = _make_label(font_size, colour)
-	popup.text = text
-	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+func _show_popup(text: String, centre: Vector2, colour: Color, points: float) -> void:
+	var popup: Label = MinigameHud.outlined_label(text, UiStyle.pxi(points), colour)
 	_fx_layer.add_child(popup)
 	popup.reset_size()
 	# Keep popups from edge cards fully on screen.
 	var max_position: Vector2 = (_fx_layer.size - popup.size).max(Vector2.ZERO)
 	popup.position = (centre - popup.size / 2.0).clamp(Vector2.ZERO, max_position)
 	var tween: Tween = popup.create_tween().set_parallel()
-	tween.tween_property(popup, "position:y", popup.position.y - POPUP_RISE, POPUP_SECONDS) \
+	tween.tween_property(popup, "position:y", popup.position.y - UiStyle.px(POPUP_RISE), POPUP_SECONDS) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(popup, "modulate:a", 0.0, POPUP_SECONDS * 0.5).set_delay(POPUP_SECONDS * 0.5)
 	tween.chain().tween_callback(popup.queue_free)
@@ -363,16 +347,12 @@ func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, SCREEN_MARGIN)
+		margin.add_theme_constant_override(side, UiStyle.pxi(UiStyle.SCREEN_MARGIN))
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	margin.add_child(column)
 	column.add_child(_build_top_row())
-
-	_star_meter = MemoryStarMeter.new()
-	_star_meter.thresholds = MemoryRules.STAR_THRESHOLDS
-	column.add_child(_star_meter)
 
 	# A plain Control (not a container) so card positions and tweens are ours.
 	_card_area = Control.new()
@@ -393,45 +373,27 @@ func _build_ui() -> void:
 	banner_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx_layer.add_child(banner_centre)
 	_banner = PanelContainer.new()
+	_banner.theme_type_variation = &"DialogPanel"
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.hide()
 	banner_centre.add_child(_banner)
-	_banner_label = Label.new()
-	_banner_label.add_theme_font_size_override("font_size", BANNER_FONT_SIZE)
-	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_label = UiKit.centred("", &"HeaderLarge")
 	_banner.add_child(_banner_label)
 
 
+## The HUD strip, ending where the shared pause button begins.
 func _build_top_row() -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.custom_minimum_size.y = TOP_ROW_HEIGHT
-
-	_timer_label = _make_label(TIMER_FONT_SIZE, HUD_TEXT_COLOUR)
-	_timer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_timer_label)
-
-	_score_label = _make_label(HUD_FONT_SIZE, HUD_TEXT_COLOUR)
-	_score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(_score_label)
-
-	_board_label = _make_label(HUD_FONT_SIZE, HUD_TEXT_COLOUR)
-	_board_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_board_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_board_label)
-
+	var row: HBoxContainer = UiKit.row(0.0)
+	_hud = MinigameHud.new(MinigameHud.Shape.STRIP, "", get_star_thresholds())
+	_timer_label = _hud.add_counter("Time", "8:88")
+	_score_label = _hud.add_counter("Score", "8,888")
+	_board_label = _hud.add_counter("Shelf", "8/8")
+	row.add_child(_hud)
 	var pause_room: Control = Control.new()
-	pause_room.custom_minimum_size.x = PAUSE_BUTTON_ROOM
+	pause_room.custom_minimum_size.x = MinigameHud.pause_room() - UiStyle.px(UiStyle.SCREEN_MARGIN)
 	row.add_child(pause_room)
 	return row
 
 
-func _make_label(font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", colour)
-	label.add_theme_color_override("font_outline_color", TEXT_OUTLINE_COLOUR)
-	label.add_theme_constant_override("outline_size", TEXT_OUTLINE_SIZE)
-	return label
+func _fit_hud() -> void:
+	_hud.fit(size.y > size.x)

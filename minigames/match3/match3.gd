@@ -17,46 +17,14 @@ extends MinigameBase
 ## Warm café wall colour behind everything.
 const BACKGROUND_COLOUR: Color = Color(0.98, 0.86, 0.72)
 
-## Margin around the whole layout.
-const SCREEN_MARGIN: int = 24
-
-## In portrait, extra room at the top so the shared pause button (top-right)
-## does not cover the HUD.
-const PORTRAIT_TOP_MARGIN: int = 104
-
-## In landscape, room right of the board so the pause button never sits on
-## it (squarish screens like tablets let the board reach the corner).
-const LANDSCAPE_RIGHT_MARGIN: int = 104
-
-## Gap between the HUD panel and the board.
-const LAYOUT_SPACING: int = 24
-
-## Width of the HUD column in landscape.
-const LANDSCAPE_HUD_WIDTH: float = 340.0
-
-## Gap between HUD rows.
-const HUD_ROW_SPACING: int = 12
-
-## Font size of the big score / moves numbers.
-const BIG_NUMBER_FONT_SIZE: int = 56
-
-## Moves count turns this colour when few are left.
-const LOW_MOVES_COLOUR: Color = Color(0.86, 0.36, 0.2)
-
-## Normal colour of the HUD numbers.
-const NUMBER_COLOUR: Color = Color(0.3, 0.18, 0.12)
+## Gap between the HUD panel and the board (points).
+const LAYOUT_GAP: float = 14.0
 
 ## "Few moves left" warning starts at this many moves.
 const LOW_MOVES_WARNING: int = 5
 
 ## Score counter roll-up time after each clear.
 const SCORE_ROLL_TIME: float = 0.4
-
-## Scale bump of the moves counter when a move is spent.
-const MOVES_BUMP_SCALE: float = 1.25
-
-## Time of that bump.
-const MOVES_BUMP_TIME: float = 0.18
 
 ## Seconds without input before the hint pulse appears.
 const HINT_DELAY: float = 5.0
@@ -69,10 +37,9 @@ var _round: Match3Round = Match3Round.new()
 var _board_view: Match3BoardView
 var _layout: BoxContainer
 var _margin: MarginContainer
-var _hud_panel: PanelContainer
+var _hud: MinigameHud
 var _score_label: Label
 var _moves_label: Label
-var _star_bar: Match3StarBar
 var _busy: bool = false
 var _idle_time: float = 0.0
 var _hint_visible: bool = false
@@ -115,7 +82,7 @@ func _start_game() -> void:
 	_board = Match3Board.new()
 	_board.generate()
 	_round.start()
-	_star_bar.setup(get_star_thresholds())
+	_hud.meter.setup(get_star_thresholds())
 	_displayed_score = 0.0
 	_update_moves_label(false)
 	_reset_idle()
@@ -210,19 +177,16 @@ func _set_busy(busy: bool) -> void:
 # --- HUD -----------------------------------------------------------------------
 
 func _update_score() -> void:
-	_star_bar.set_score(_round.score)
+	_hud.meter.set_score(_round.score)
 	var tween: Tween = create_tween()
 	tween.tween_property(self, "_displayed_score", float(_round.score), SCORE_ROLL_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _update_moves_label(animate: bool) -> void:
 	_moves_label.text = str(_round.moves_left)
-	var low: bool = _round.moves_left <= LOW_MOVES_WARNING
-	_moves_label.add_theme_color_override("font_color", LOW_MOVES_COLOUR if low else NUMBER_COLOUR)
+	MinigameHud.set_low(_moves_label, _round.moves_left <= LOW_MOVES_WARNING)
 	if animate:
-		_moves_label.pivot_offset = _moves_label.size / 2.0
-		_moves_label.scale = Vector2.ONE * MOVES_BUMP_SCALE
-		create_tween().tween_property(_moves_label, "scale", Vector2.ONE, MOVES_BUMP_TIME).set_trans(Tween.TRANS_BACK)
+		MinigameHud.bump(_moves_label)
 
 
 # --- Layout --------------------------------------------------------------------
@@ -240,10 +204,13 @@ func _build_ui() -> void:
 	add_child(_margin)
 
 	_layout = BoxContainer.new()
-	_layout.add_theme_constant_override("separation", LAYOUT_SPACING)
+	_layout.add_theme_constant_override("separation", UiStyle.pxi(LAYOUT_GAP))
 	_margin.add_child(_layout)
 
-	_layout.add_child(_build_hud())
+	_hud = MinigameHud.new(MinigameHud.Shape.SIGN, _resolved_title(), get_star_thresholds())
+	_score_label = _hud.add_counter("Score", "88,888")
+	_moves_label = _hud.add_counter("Moves", "88")
+	_layout.add_child(_hud)
 
 	_board_view = Match3BoardView.new()
 	_board_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -253,65 +220,10 @@ func _build_ui() -> void:
 	_layout.add_child(_board_view)
 
 
-func _build_hud() -> Control:
-	_hud_panel = PanelContainer.new()
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", HUD_ROW_SPACING)
-	rows.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hud_panel.add_child(rows)
-
-	var title: Label = Label.new()
-	title.text = display_title if not display_title.is_empty() else "Café Match"
-	title.theme_type_variation = &"HeaderMedium"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rows.add_child(title)
-
-	var counters: HBoxContainer = HBoxContainer.new()
-	counters.alignment = BoxContainer.ALIGNMENT_CENTER
-	counters.add_theme_constant_override("separation", LAYOUT_SPACING * 2)
-	rows.add_child(counters)
-	_score_label = _add_counter(counters, "Score")
-	_moves_label = _add_counter(counters, "Moves")
-
-	_star_bar = Match3StarBar.new()
-	rows.add_child(_star_bar)
-
-	var goal: Label = Label.new()
-	goal.theme_type_variation = &"Caption"
-	goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var thresholds: Array[int] = get_star_thresholds()
-	goal.text = "2 stars at %s\n3 stars at %s" % [Hud.format_amount(thresholds[1]), Hud.format_amount(thresholds[2])]
-	rows.add_child(goal)
-	return _hud_panel
-
-
-## Adds a captioned big-number column to [param parent]; returns the number label.
-func _add_counter(parent: Control, caption_text: String) -> Label:
-	var column: VBoxContainer = VBoxContainer.new()
-	parent.add_child(column)
-	var caption: Label = Label.new()
-	caption.text = caption_text
-	caption.theme_type_variation = &"Caption"
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(caption)
-	var number: Label = Label.new()
-	number.text = "0"
-	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	number.add_theme_font_size_override("font_size", BIG_NUMBER_FONT_SIZE)
-	number.add_theme_color_override("font_color", NUMBER_COLOUR)
-	column.add_child(number)
-	return number
-
-
 ## Landscape: HUD column on the left, board filling the rest.
 ## Portrait: HUD across the top (below the pause button), board underneath.
 func _update_layout() -> void:
 	var portrait: bool = size.y > size.x
 	_layout.vertical = portrait
-	_margin.add_theme_constant_override("margin_left", UiScaleRules.play_side_margin(size, SCREEN_MARGIN))
-	_margin.add_theme_constant_override("margin_right", UiScaleRules.play_side_margin(size, SCREEN_MARGIN if portrait else LANDSCAPE_RIGHT_MARGIN))
-	_margin.add_theme_constant_override("margin_bottom", SCREEN_MARGIN)
-	_margin.add_theme_constant_override("margin_top", PORTRAIT_TOP_MARGIN if portrait else SCREEN_MARGIN)
-	_hud_panel.custom_minimum_size = Vector2(0.0, 0.0) if portrait else Vector2(LANDSCAPE_HUD_WIDTH, 0.0)
-	_hud_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER if not portrait else Control.SIZE_FILL
+	MinigameHud.fit_margins(_margin, size, true)
+	_hud.fit(portrait)

@@ -15,13 +15,10 @@ const OVERLAY_LAYER: int = 128
 ## Settings key for the readout's corner.
 const SETTING_PERF_CORNER: String = "perf_corner"
 
-## Message look and timing (real seconds).
-const MESSAGE_TOP_MARGIN: float = 96.0
+## Message place (points from the top) and timing (real seconds).
+const MESSAGE_TOP_MARGIN: float = 62.0
 const MESSAGE_HOLD_SECONDS: float = 1.8
 const MESSAGE_FADE_SECONDS: float = 0.3
-const MESSAGE_FONT_SIZE: int = 22
-const MESSAGE_BACKGROUND: Color = Color(0.1, 0.11, 0.16, 0.92)
-const MESSAGE_PADDING: float = 14.0
 
 var _bug_button: DebugBugButton
 var _panel: DebugPanel
@@ -115,14 +112,8 @@ func show_message(text: String) -> void:
 func _build_message() -> void:
 	_message = PanelContainer.new()
 	_message.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = MESSAGE_BACKGROUND
-	style.set_corner_radius_all(int(MESSAGE_PADDING))
-	style.set_content_margin_all(MESSAGE_PADDING)
-	_message.add_theme_stylebox_override(&"panel", style)
-	_message_label = Label.new()
-	_message_label.add_theme_font_size_override(&"font_size", MESSAGE_FONT_SIZE)
-	_message_label.add_theme_color_override(&"font_color", Color.WHITE)
+	_message.theme_type_variation = &"ChipPanel"
+	_message_label = UiKit.label("", &"Strong")
 	_message.add_child(_message_label)
 	_message.hide()
 	add_child(_message)
@@ -132,7 +123,7 @@ func _place_message() -> void:
 	var screen: Vector2 = _message.get_viewport().get_visible_rect().size
 	var message_size: Vector2 = _message.get_combined_minimum_size()
 	_message.size = message_size
-	_message.position = Vector2((screen.x - message_size.x) / 2.0, MESSAGE_TOP_MARGIN)
+	_message.position = Vector2((screen.x - message_size.x) / 2.0, UiStyle.px(MESSAGE_TOP_MARGIN))
 
 
 ## The readout, for the Performance tab's corner button and tests.

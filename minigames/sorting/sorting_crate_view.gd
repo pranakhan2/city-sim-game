@@ -59,9 +59,8 @@ const RUSH_FONT_RATIO: float = 0.55
 
 ## Corner rounding and line widths.
 const CORNER_RADIUS: int = 10
-const BORDER_WIDTH: int = 4
+const BORDER_WIDTH: int = 3
 const LINE_WIDTH: float = 3.0
-const SHADOW_SIZE: int = 6
 
 ## How far the hover glow reaches outside the crate.
 const GLOW_GROW: float = 10.0
@@ -69,15 +68,14 @@ const GLOW_GROW: float = 10.0
 const CRATE_COLOUR: Color = Color(0.72, 0.5, 0.3)
 const CRATE_DARK_COLOUR: Color = Color(0.45, 0.3, 0.17)
 const OPENING_COLOUR: Color = Color(0.18, 0.11, 0.06)
-const LABEL_COLOUR: Color = Color(1.0, 0.96, 0.86)
+const LABEL_COLOUR: Color = UiStyle.SURFACE
 const BIN_COLOUR: Color = Color(0.42, 0.47, 0.5)
 const BIN_DARK_COLOUR: Color = Color(0.26, 0.3, 0.33)
-const TEXT_COLOUR: Color = Color(0.16, 0.12, 0.1)
+const TEXT_COLOUR: Color = UiStyle.INK
 const GLOW_COLOUR: Color = Color(1.0, 0.95, 0.55, 0.55)
-const SHADOW_COLOUR: Color = Color(0, 0, 0, 0.3)
-const RUSH_COLOUR: Color = Color(0.85, 0.2, 0.35)
-const RUSH_TEXT_COLOUR: Color = Color(1.0, 1.0, 1.0)
-const RUSH_BAR_COLOUR: Color = Color(1.0, 0.85, 0.3)
+const RUSH_COLOUR: Color = UiStyle.NEGATIVE
+const RUSH_TEXT_COLOUR: Color = UiStyle.SURFACE
+const RUSH_BAR_COLOUR: Color = UiStyle.PRIMARY
 
 ## Name shown on the bin.
 const BIN_NAME: String = "Spoiled"
@@ -107,8 +105,8 @@ var _squash: float = 0.0
 var _wobble_tween: Tween
 var _bounce_tween: Tween
 var _glow_tween: Tween
-var _body_style: StyleBoxFlat = StyleBoxFlat.new()
-var _label_style: StyleBoxFlat = StyleBoxFlat.new()
+var _body_style: StyleBoxFlat = ThemeBuilder.outlined(CRATE_COLOUR, UiStyle.BUTTON_RADIUS, UiStyle.SHADOW)
+var _label_style: StyleBoxFlat = ThemeBuilder.outlined(LABEL_COLOUR, UiStyle.INSET_RADIUS)
 var _glow_style: StyleBoxFlat = StyleBoxFlat.new()
 
 
@@ -188,7 +186,6 @@ func wobble() -> void:
 
 func _draw_crate(body: Rect2) -> void:
 	_body_style.bg_color = CRATE_COLOUR
-	_body_style.border_color = CRATE_DARK_COLOUR
 	draw_style_box(_body_style, body)
 	var opening: Rect2 = Rect2(body.position + Vector2(BORDER_WIDTH, BORDER_WIDTH),
 		Vector2(body.size.x - BORDER_WIDTH * 2, body.size.y * OPENING_RATIO))
@@ -204,7 +201,6 @@ func _draw_crate(body: Rect2) -> void:
 
 func _draw_bin(body: Rect2) -> void:
 	_body_style.bg_color = BIN_COLOUR
-	_body_style.border_color = BIN_DARK_COLOUR
 	draw_style_box(_body_style, body)
 	var opening: Rect2 = Rect2(body.position + Vector2(BORDER_WIDTH, BORDER_WIDTH),
 		Vector2(body.size.x - BORDER_WIDTH * 2, body.size.y * OPENING_RATIO))
@@ -225,7 +221,7 @@ func _draw_bin(body: Rect2) -> void:
 func _draw_label(body: Rect2, opening: Rect2, text: String) -> void:
 	var label_rect: Rect2 = _label_rect(body, opening)
 	draw_style_box(_label_style, label_rect)
-	var font: Font = get_theme_default_font()
+	var font: Font = UiStyle.font(UiStyle.Cut.STRONG)
 	var font_size: int = maxi(MIN_NAME_FONT_SIZE, roundi(size.y * NAME_FONT_RATIO))
 	var baseline: float = label_rect.end.y - font_size * TEXT_DESCENT_RATIO
 	draw_string(font, Vector2(label_rect.position.x, baseline), text, HORIZONTAL_ALIGNMENT_CENTER,
@@ -258,7 +254,7 @@ func _draw_rush_ribbon() -> void:
 	var font_size: int = roundi(ribbon_height * RUSH_FONT_RATIO)
 	var text: String = RUSH_TEXT % [rush.delivered, rush.needed]
 	var baseline: float = ribbon.position.y + (ribbon_height - bar_height + font_size * CAP_HEIGHT_RATIO) / 2.0
-	draw_string(get_theme_default_font(), Vector2(0, baseline), text, HORIZONTAL_ALIGNMENT_CENTER,
+	draw_string(UiStyle.font(UiStyle.Cut.STRONG), Vector2(0, baseline), text, HORIZONTAL_ALIGNMENT_CENTER,
 		size.x, font_size, RUSH_TEXT_COLOUR)
 
 
@@ -287,17 +283,8 @@ func _set_wobble_progress(progress: float) -> void:
 func _on_resized() -> void:
 	# Wobble and pop around the bottom centre, like a box sitting on a table.
 	pivot_offset = Vector2(size.x / 2.0, size.y)
-	for style: StyleBoxFlat in [_body_style, _label_style]:
-		style.set_corner_radius_all(CORNER_RADIUS)
-		style.anti_aliasing = true
 	_glow_style.set_corner_radius_all(roundi(CORNER_RADIUS + GLOW_GROW))
 	_glow_style.anti_aliasing = true
-	_body_style.set_border_width_all(BORDER_WIDTH)
-	_body_style.shadow_color = SHADOW_COLOUR
-	_body_style.shadow_size = SHADOW_SIZE
-	_label_style.bg_color = LABEL_COLOUR
-	_label_style.set_border_width_all(BORDER_WIDTH / 2)
-	_label_style.border_color = CRATE_DARK_COLOUR
 	queue_redraw()
 
 

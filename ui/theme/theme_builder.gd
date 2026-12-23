@@ -1,254 +1,354 @@
-## Builds the game's shared UI Theme from the named constants below.
+## Builds the game's shared UI Theme ("Paper Town") from the design tokens
+## in [UiStyle].
 ##
-## This script is the readable source of truth for the look of the UI;
-## [code]ui/theme/main_theme.tres[/code] is generated from it and set as the
-## project-wide theme (Project Settings > GUI > Theme > Custom), so every
-## Control - menus, HUD, mini-games - picks it up automatically.
-##
-## After changing a value, regenerate the .tres:
+## [code]ui/theme/main_theme.tres[/code] is generated from this script and set
+## as the project-wide theme (Project Settings > GUI > Theme > Custom), so
+## every Control - menus, HUD, mini-games - picks it up automatically.
+## Colours, sizes and spacing come from [UiStyle]; this file only decides
+## which boxes each control is made of. After changing either, regenerate:
 ## [code]godot --headless --path . -s tools/build_theme.gd[/code]
+## The saved file is what the editor shows; the running game builds the
+## version that suits its screen at start-up (see [method apply]).
 ##
-## Style goals: large readable text, touch targets of at least 48 px,
-## soft rounded shapes and warm friendly colours.
+## Button type variations, from loud to quiet: "AccentButton" = the one
+## primary action, "PlayButton" = anything that starts a mini-game,
+## "Button" = secondary, "DangerButton" = destroys something,
+## "GhostButton" = no box (close, minimise). "TabButton" and "TileButton"
+## are tabs and catalogue cards.
+## Label variations: "HeaderLarge", "HeaderMedium", "Strong", "SmallStrong",
+## "Number", "BigNumber", "Caption", "Overline".
+## Panel variations: "DialogPanel", "ChipPanel", "InsetPanel".
 class_name ThemeBuilder
 extends RefCounted
 
 ## Where the generated theme is saved.
 const OUTPUT_PATH: String = "res://ui/theme/main_theme.tres"
 
-# --- Typography --------------------------------------------------------------
-## Body text size. Large because the game targets phones.
-const BASE_FONT_SIZE: int = 28
-## Size for big titles ("HeaderLarge" label variation).
-const HEADER_LARGE_FONT_SIZE: int = 52
-## Size for section titles ("HeaderMedium" label variation).
-const HEADER_MEDIUM_FONT_SIZE: int = 36
-## Size for small captions ("Caption" label variation).
-const CAPTION_FONT_SIZE: int = 22
+const BUTTON_STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]
+const FONT_STATES: Array[StringName] = [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]
+const BUTTON_VARIATIONS: Array[StringName] = [&"AccentButton", &"PlayButton", &"DangerButton", &"GhostButton", &"TabButton", &"TileButton"]
 
-# --- Palette -----------------------------------------------------------------
-const TEXT_COLOUR: Color = Color(0.17, 0.18, 0.23)
-const TEXT_ON_ACCENT_COLOUR: Color = Color(1, 1, 1)
-const DISABLED_TEXT_COLOUR: Color = Color(0.92, 0.92, 0.94)
-const PANEL_COLOUR: Color = Color(1.0, 0.98, 0.94)
-const PANEL_BORDER_COLOUR: Color = Color(0.86, 0.8, 0.7)
-const BUTTON_COLOUR: Color = Color(0.36, 0.62, 0.86)
-const BUTTON_HOVER_COLOUR: Color = Color(0.42, 0.68, 0.92)
-const BUTTON_PRESSED_COLOUR: Color = Color(0.28, 0.52, 0.76)
-const BUTTON_DISABLED_COLOUR: Color = Color(0.7, 0.72, 0.76)
-const ACCENT_COLOUR: Color = Color(0.96, 0.55, 0.3)
-const ACCENT_HOVER_COLOUR: Color = Color(1.0, 0.62, 0.38)
-const ACCENT_PRESSED_COLOUR: Color = Color(0.86, 0.46, 0.22)
-const FOCUS_COLOUR: Color = Color(1.0, 0.85, 0.35)
-const PROGRESS_BACKGROUND_COLOUR: Color = Color(0.85, 0.83, 0.8)
-const PROGRESS_FILL_COLOUR: Color = Color(0.45, 0.78, 0.45)
-const DIALOG_DIM_COLOUR: Color = Color(0, 0, 0, 0.4)
-## Secondary buttons: a cream card with a dark label, for actions next to a
-## bolder primary button (main menu: New Game / Settings / About / Quit).
-const SECONDARY_COLOUR: Color = Color(1.0, 0.98, 0.94)
-const SECONDARY_HOVER_COLOUR: Color = Color(1.0, 1.0, 1.0)
-const SECONDARY_PRESSED_COLOUR: Color = Color(0.93, 0.89, 0.82)
-const SECONDARY_BORDER_COLOUR: Color = Color(0.86, 0.8, 0.7)
-const SECONDARY_HOVER_BORDER_COLOUR: Color = Color(0.36, 0.62, 0.86)
-
-# --- Shapes ------------------------------------------------------------------
-## Corner radius for buttons.
-const BUTTON_CORNER_RADIUS: int = 18
-## Corner radius for panels and dialogs.
-const PANEL_CORNER_RADIUS: int = 24
-## Corner radius for progress bars.
-const BAR_CORNER_RADIUS: int = 10
-## Horizontal / vertical padding inside buttons. With the base font this
-## gives buttons a height of ~64 px, comfortably above the 48 px minimum.
-const BUTTON_PADDING: Vector2 = Vector2(28, 14)
-## Padding inside panels.
-const PANEL_PADDING: int = 28
-## Border width of panels and the focus ring.
-const BORDER_WIDTH: int = 3
-## Offset of the drop shadow under panels.
-const SHADOW_SIZE: int = 6
-const SHADOW_COLOUR: Color = Color(0, 0, 0, 0.18)
-## Gap between items in box containers.
-const CONTAINER_SEPARATION: int = 14
-## Size of slider grabbers and checkbox icons (touch friendly).
-const GRABBER_SIZE: int = 40
-
-# --- Dialogs -------------------------------------------------------------------
-## Height of a dialog's title bar. Embedded dialogs draw their title ABOVE
-## the window's content rect, inside the border stylebox's top expand
-## margin - so the frame must grow upwards by at least this much or the
-## title is drawn outside the panel.
-const DIALOG_TITLE_HEIGHT: int = 60
-## How far the dialog frame reaches past the content on the other sides.
-const DIALOG_FRAME_MARGIN: int = 12
-## Pixels the dialog's content panel overdraws the window edge by.
-const DIALOG_EDGE_OVERDRAW: float = 2.0
-## Title text size.
-const DIALOG_TITLE_FONT_SIZE: int = 30
-## The title bar's close (x) button: offset from the frame's right edge
-## and from the top of the title bar, so it sits inside the rounded corner.
-const DIALOG_CLOSE_H_OFFSET: int = 40
-const DIALOG_CLOSE_V_OFFSET: int = 42
+## Padding inside buttons (points); with body text this makes them exactly
+## one touch target tall.
+const BUTTON_PADDING: Vector2 = Vector2(16.0, 11.0)
+const TAB_PADDING: Vector2 = Vector2(12.0, 11.0)
+const TILE_PADDING: Vector2 = Vector2(6.0, 6.0)
+const GHOST_PADDING: Vector2 = Vector2(8.0, 8.0)
+## Extra padding of a dialog, and the padding of chips and insets.
+const DIALOG_PADDING: Vector2 = Vector2(18.0, 16.0)
+const CHIP_PADDING: Vector2 = Vector2(10.0, 4.0)
+const INSET_PADDING: Vector2 = Vector2(10.0, 8.0)
+## Gap between a button's icon and text, and its icon size.
+const BUTTON_ICON_GAP: float = 7.0
+const BUTTON_ICON_SIZE: float = 22.0
+## A hovered button's face is this much lighter.
+const HOVER_LIGHTEN: float = 0.15
+## Faded icon on a button that can't be used.
+const DISABLED_ICON_COLOUR: Color = Color(1.0, 1.0, 1.0, 0.45)
+## Focus ring: distance from the button.
+const FOCUS_GAP: float = 4.0
+## Slider bar thickness, and padding around switches.
+const SLIDER_BAR: float = 10.0
+const SWITCH_PADDING: float = 8.0
+const SWITCH_GAP: float = 10.0
+## Points per corner arc.
+const CORNER_DETAIL: int = 8
 
 
-## Creates the Theme in memory.
+# --- Whole theme --------------------------------------------------------------------
+
+## Creates the Theme in memory, at the current [member UiStyle.density].
 static func build() -> Theme:
 	var theme: Theme = Theme.new()
-	theme.default_font_size = BASE_FONT_SIZE
+	theme.default_font_size = UiStyle.pxi(UiStyle.BODY)
+	theme.default_font = UiStyle.font(UiStyle.Cut.BODY)
 	_add_label_styles(theme)
-	_add_button_styles(theme, &"Button", BUTTON_COLOUR, BUTTON_HOVER_COLOUR, BUTTON_PRESSED_COLOUR)
-	_add_accent_button_variation(theme)
-	_add_secondary_button_variation(theme)
-	_add_panel_styles(theme)
-	_add_progress_bar_styles(theme)
-	_add_container_spacing(theme)
-	_add_dialog_styles(theme)
-	_add_slider_styles(theme)
+	_add_buttons(theme)
+	_add_panels(theme)
+	_add_bars(theme)
+	_add_sliders(theme)
+	_add_switches(theme)
+	_add_text_fields(theme)
+	_add_spacing(theme)
 	return theme
 
 
-## Builds the Theme and writes it to [constant OUTPUT_PATH].
+## Builds the Theme and writes it to [constant OUTPUT_PATH]. The engine's
+## own font is left out (saving would copy the whole font file into the
+## theme); [method apply] puts it back when the game starts.
 static func build_and_save() -> Error:
-	return ResourceSaver.save(build(), OUTPUT_PATH)
+	var theme: Theme = build()
+	UiStyle.detach_engine_font()
+	return ResourceSaver.save(theme, OUTPUT_PATH)
 
+
+## Switches the running game to units-per-point [param density]: refills the
+## project theme in place, so everything using it follows. Sizes that screens
+## worked out for themselves only change when they are built again.
+static func apply(density: float) -> void:
+	UiStyle.density = density
+	UiIcons.clear_cache()
+	var theme: Theme = ThemeDB.get_project_theme()
+	if theme == null:
+		return
+	var rebuilt: Theme = build()
+	theme.clear()
+	theme.merge_with(rebuilt)
+	theme.default_font = rebuilt.default_font
+	theme.default_font_size = rebuilt.default_font_size
+
+
+## The theme's padding inside panels and gap between things, in logical
+## units, for screens that work out their own width.
+static func panel_padding() -> float:
+	return UiStyle.px(UiStyle.PAD)
+
+
+## See [method panel_padding].
+static func gap() -> float:
+	return UiStyle.px(UiStyle.GAP)
+
+
+# --- Labels -------------------------------------------------------------------------
 
 static func _add_label_styles(theme: Theme) -> void:
-	theme.set_color(&"font_color", &"Label", TEXT_COLOUR)
-	theme.set_color(&"default_color", &"RichTextLabel", TEXT_COLOUR)
-	_add_label_variation(theme, &"HeaderLarge", HEADER_LARGE_FONT_SIZE)
-	_add_label_variation(theme, &"HeaderMedium", HEADER_MEDIUM_FONT_SIZE)
-	_add_label_variation(theme, &"Caption", CAPTION_FONT_SIZE)
+	theme.set_color(&"font_color", &"Label", UiStyle.INK)
+	theme.set_color(&"default_color", &"RichTextLabel", UiStyle.INK)
+	theme.set_constant(&"line_spacing", &"Label", UiStyle.pxi(1.0))
+	_label(theme, &"HeaderLarge", UiStyle.Cut.TITLE, UiStyle.DISPLAY, UiStyle.INK)
+	_label(theme, &"HeaderMedium", UiStyle.Cut.TITLE, UiStyle.TITLE, UiStyle.INK)
+	_label(theme, &"Strong", UiStyle.Cut.STRONG, UiStyle.BODY, UiStyle.INK)
+	_label(theme, &"SmallStrong", UiStyle.Cut.STRONG, UiStyle.SMALL, UiStyle.INK)
+	_label(theme, &"Number", UiStyle.Cut.NUMBER, UiStyle.NUMBER, UiStyle.INK)
+	_label(theme, &"BigNumber", UiStyle.Cut.NUMBER, UiStyle.DISPLAY, UiStyle.INK)
+	_label(theme, &"Caption", UiStyle.Cut.BODY, UiStyle.SMALL, UiStyle.MUTED)
+	_label(theme, &"Overline", UiStyle.Cut.OVERLINE, UiStyle.SMALL, UiStyle.MUTED)
 
 
-static func _add_label_variation(theme: Theme, variation: StringName, font_size: int) -> void:
+static func _label(theme: Theme, variation: StringName, cut: UiStyle.Cut, points: int, colour: Color) -> void:
 	theme.set_type_variation(variation, &"Label")
-	theme.set_font_size(&"font_size", variation, font_size)
+	theme.set_font(&"font", variation, UiStyle.font(cut))
+	theme.set_font_size(&"font_size", variation, UiStyle.pxi(points))
+	theme.set_color(&"font_color", variation, colour)
 
 
-static func _add_button_styles(theme: Theme, type_name: StringName, normal: Color, hover: Color, pressed: Color) -> void:
-	theme.set_stylebox(&"normal", type_name, _rounded_box(normal, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
-	theme.set_stylebox(&"hover", type_name, _rounded_box(hover, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
-	theme.set_stylebox(&"pressed", type_name, _rounded_box(pressed, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
-	# Toggle buttons (switches, choice rows) under the pointer while on.
-	theme.set_stylebox(&"hover_pressed", type_name, _rounded_box(pressed, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
-	theme.set_stylebox(&"disabled", type_name, _rounded_box(BUTTON_DISABLED_COLOUR, BUTTON_CORNER_RADIUS, BUTTON_PADDING))
-	theme.set_stylebox(&"focus", type_name, _focus_ring())
-	for colour_name: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
-		theme.set_color(colour_name, type_name, TEXT_ON_ACCENT_COLOUR)
-	theme.set_color(&"font_disabled_color", type_name, DISABLED_TEXT_COLOUR)
+# --- Buttons ------------------------------------------------------------------------
+
+static func _add_buttons(theme: Theme) -> void:
+	_button(theme, &"Button")
+	for variation: StringName in BUTTON_VARIATIONS:
+		theme.set_type_variation(variation, &"Button")
+		_button(theme, variation)
 
 
-static func _add_accent_button_variation(theme: Theme) -> void:
-	theme.set_type_variation(&"AccentButton", &"Button")
-	_add_button_styles(theme, &"AccentButton", ACCENT_COLOUR, ACCENT_HOVER_COLOUR, ACCENT_PRESSED_COLOUR)
+static func _button(theme: Theme, variation: StringName) -> void:
+	for state: StringName in BUTTON_STATES:
+		theme.set_stylebox(state, variation, button_box(variation, state))
+	theme.set_stylebox(&"focus", variation, _focus_ring())
+	theme.set_font(&"font", variation, UiStyle.font(UiStyle.Cut.STRONG))
+	theme.set_font_size(&"font_size", variation, UiStyle.pxi(UiStyle.BODY))
+	theme.set_constant(&"h_separation", variation, UiStyle.pxi(BUTTON_ICON_GAP))
+	theme.set_constant(&"icon_max_width", variation, UiStyle.pxi(BUTTON_ICON_SIZE))
+	for colour_name: StringName in FONT_STATES:
+		theme.set_color(colour_name, variation, button_text_colour(variation))
+	theme.set_color(&"font_disabled_color", variation, UiStyle.ON_DISABLED)
+	theme.set_color(&"icon_disabled_color", variation, DISABLED_ICON_COLOUR)
 
 
-## "SecondaryButton": cream with a dark label and a border that turns blue
-## on hover, so it reads as a quieter choice beside a solid button.
-static func _add_secondary_button_variation(theme: Theme) -> void:
-	theme.set_type_variation(&"SecondaryButton", &"Button")
-	var states: Dictionary = {
-		&"normal": [SECONDARY_COLOUR, SECONDARY_BORDER_COLOUR],
-		&"hover": [SECONDARY_HOVER_COLOUR, SECONDARY_HOVER_BORDER_COLOUR],
-		&"pressed": [SECONDARY_PRESSED_COLOUR, SECONDARY_HOVER_BORDER_COLOUR],
-		&"disabled": [BUTTON_DISABLED_COLOUR, BUTTON_DISABLED_COLOUR],
-	}
-	for state: StringName in states:
-		var box: StyleBoxFlat = _rounded_box(states[state][0], BUTTON_CORNER_RADIUS, BUTTON_PADDING)
-		box.border_color = states[state][1]
-		box.set_border_width_all(BORDER_WIDTH)
-		theme.set_stylebox(state, &"SecondaryButton", box)
-	theme.set_stylebox(&"focus", &"SecondaryButton", _focus_ring())
-	for colour_name: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
-		theme.set_color(colour_name, &"SecondaryButton", TEXT_COLOUR)
-	theme.set_color(&"font_disabled_color", &"SecondaryButton", DISABLED_TEXT_COLOUR)
+## Text colour on a button of theme variation [param variation].
+static func button_text_colour(variation: StringName) -> Color:
+	return UiStyle.NEGATIVE if variation == &"DangerButton" else UiStyle.INK
 
 
-static func _add_panel_styles(theme: Theme) -> void:
-	var panel: StyleBoxFlat = _rounded_box(PANEL_COLOUR, PANEL_CORNER_RADIUS, Vector2(PANEL_PADDING, PANEL_PADDING))
-	panel.border_color = PANEL_BORDER_COLOUR
-	panel.set_border_width_all(BORDER_WIDTH)
-	panel.shadow_color = SHADOW_COLOUR
-	panel.shadow_size = SHADOW_SIZE
-	panel.shadow_offset = Vector2(0, SHADOW_SIZE / 2.0)
-	theme.set_stylebox(&"panel", &"PanelContainer", panel)
-	theme.set_stylebox(&"panel", &"Panel", panel)
-
-
-static func _add_progress_bar_styles(theme: Theme) -> void:
-	var background: StyleBoxFlat = _rounded_box(PROGRESS_BACKGROUND_COLOUR, BAR_CORNER_RADIUS, Vector2.ZERO)
-	var fill: StyleBoxFlat = _rounded_box(PROGRESS_FILL_COLOUR, BAR_CORNER_RADIUS, Vector2.ZERO)
-	theme.set_stylebox(&"background", &"ProgressBar", background)
-	theme.set_stylebox(&"fill", &"ProgressBar", fill)
-	theme.set_color(&"font_color", &"ProgressBar", TEXT_COLOUR)
-
-
-static func _add_container_spacing(theme: Theme) -> void:
-	theme.set_constant(&"separation", &"VBoxContainer", CONTAINER_SEPARATION)
-	theme.set_constant(&"separation", &"HBoxContainer", CONTAINER_SEPARATION)
-
-
-## Dialogs (ConfirmationDialog / AcceptDialog) are embedded windows: the
-## "embedded_border" stylebox is the visible frame, drawn around the
-## content rect and grown upwards (expand margin) to hold the title bar.
-## The dialog's own "panel" fills the content area in the same colour with
-## square corners (it must be opaque: the window's content is otherwise
-## cleared to grey), so it reads as one rounded panel with the title inside.
-static func _add_dialog_styles(theme: Theme) -> void:
-	var content: StyleBoxFlat = _rounded_box(PANEL_COLOUR, 0, Vector2(PANEL_PADDING, PANEL_PADDING / 2.0))
-	content.content_margin_bottom = PANEL_PADDING
-	# Overdraw the window edge a little: at fractional UI scales the panel
-	# can stop a pixel short of it, leaving a thin grey line.
-	content.set_expand_margin_all(DIALOG_EDGE_OVERDRAW)
-	theme.set_stylebox(&"panel", &"AcceptDialog", content)
-	var frame: StyleBoxFlat = _rounded_box(PANEL_COLOUR, PANEL_CORNER_RADIUS, Vector2.ZERO)
-	frame.border_color = PANEL_BORDER_COLOUR
-	frame.set_border_width_all(BORDER_WIDTH)
-	frame.shadow_color = SHADOW_COLOUR
-	frame.shadow_size = SHADOW_SIZE
-	frame.shadow_offset = Vector2(0, SHADOW_SIZE / 2.0)
-	frame.expand_margin_top = DIALOG_TITLE_HEIGHT + DIALOG_FRAME_MARGIN
-	frame.expand_margin_left = DIALOG_FRAME_MARGIN
-	frame.expand_margin_right = DIALOG_FRAME_MARGIN
-	frame.expand_margin_bottom = DIALOG_FRAME_MARGIN
-	theme.set_stylebox(&"embedded_border", &"Window", frame)
-	theme.set_stylebox(&"embedded_unfocused_border", &"Window", frame)
-	theme.set_constant(&"title_height", &"Window", DIALOG_TITLE_HEIGHT)
-	theme.set_constant(&"close_h_offset", &"Window", DIALOG_CLOSE_H_OFFSET)
-	theme.set_constant(&"close_v_offset", &"Window", DIALOG_CLOSE_V_OFFSET)
-	theme.set_color(&"title_color", &"Window", TEXT_COLOUR)
-	theme.set_font_size(&"title_font_size", &"Window", DIALOG_TITLE_FONT_SIZE)
-	theme.set_color(&"modulate_color", &"Window", DIALOG_DIM_COLOUR)
-
-
-static func _add_slider_styles(theme: Theme) -> void:
-	var track: StyleBoxFlat = _rounded_box(PROGRESS_BACKGROUND_COLOUR, BAR_CORNER_RADIUS, Vector2(0, GRABBER_SIZE / 4.0))
-	theme.set_stylebox(&"slider", &"HSlider", track)
-	var grabber_area: StyleBoxFlat = _rounded_box(BUTTON_COLOUR, BAR_CORNER_RADIUS, Vector2(0, GRABBER_SIZE / 4.0))
-	theme.set_stylebox(&"grabber_area", &"HSlider", grabber_area)
-	theme.set_stylebox(&"grabber_area_highlight", &"HSlider", grabber_area)
-
-
-static func _rounded_box(colour: Color, radius: int, padding: Vector2) -> StyleBoxFlat:
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = colour
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = padding.x
-	box.content_margin_right = padding.x
-	box.content_margin_top = padding.y
-	box.content_margin_bottom = padding.y
-	box.anti_aliasing = true
+## The box of a button of [param variation] in [param state]: an outlined
+## sticker with a hard shadow, pushed down onto that shadow when pressed.
+static func button_box(variation: StringName, state: StringName) -> StyleBoxFlat:
+	var pressed: bool = state in [&"pressed", &"hover_pressed"]
+	var box: StyleBoxFlat
+	match variation:
+		&"GhostButton":
+			box = flat(UiStyle.SURFACE_ALT, UiStyle.BUTTON_RADIUS)
+			box.draw_center = state != &"normal" and state != &"disabled"
+			set_padding(box, GHOST_PADDING)
+			return box
+		&"TabButton":
+			box = outlined(UiStyle.PRIMARY, UiStyle.BUTTON_RADIUS) if pressed else flat(UiStyle.SURFACE_ALT, UiStyle.BUTTON_RADIUS)
+			box.draw_center = pressed or state == &"hover"
+			set_padding(box, TAB_PADDING)
+			return box
+	box = outlined(_face_colour(variation, state), UiStyle.BUTTON_RADIUS, 0.0 if pressed or state == &"disabled" else UiStyle.SHADOW)
+	if state == &"disabled":
+		box.border_color = UiStyle.ON_DISABLED
+	elif pressed:
+		box.expand_margin_top = -UiStyle.px(UiStyle.SHADOW)
+		box.expand_margin_bottom = UiStyle.px(UiStyle.SHADOW)
+	set_padding(box, TILE_PADDING if variation == &"TileButton" else BUTTON_PADDING)
 	return box
 
 
+static func _face_colour(variation: StringName, state: StringName) -> Color:
+	if state == &"disabled":
+		return UiStyle.DISABLED
+	var colour: Color = UiStyle.SURFACE
+	match variation:
+		&"AccentButton":
+			colour = UiStyle.PRIMARY
+		&"PlayButton":
+			colour = UiStyle.PLAY
+	if state == &"hover":
+		return colour.lightened(HOVER_LIGHTEN) if colour != UiStyle.SURFACE else UiStyle.SHEET
+	return colour
+
+
 static func _focus_ring() -> StyleBoxFlat:
-	var ring: StyleBoxFlat = StyleBoxFlat.new()
+	var ring: StyleBoxFlat = flat(Color.TRANSPARENT, UiStyle.BUTTON_RADIUS + FOCUS_GAP)
 	ring.draw_center = false
-	ring.border_color = FOCUS_COLOUR
-	ring.set_border_width_all(BORDER_WIDTH)
-	ring.set_corner_radius_all(BUTTON_CORNER_RADIUS)
-	ring.expand_margin_left = BORDER_WIDTH
-	ring.expand_margin_right = BORDER_WIDTH
-	ring.expand_margin_top = BORDER_WIDTH
-	ring.expand_margin_bottom = BORDER_WIDTH
+	ring.border_color = UiStyle.PLAY
+	ring.set_border_width_all(UiStyle.pxi(UiStyle.BORDER))
+	ring.set_expand_margin_all(UiStyle.px(FOCUS_GAP))
 	return ring
+
+
+# --- Panels -------------------------------------------------------------------------
+
+static func _add_panels(theme: Theme) -> void:
+	for type_name: StringName in [&"PanelContainer", &"Panel"]:
+		theme.set_stylebox(&"panel", type_name, panel_box(Vector2.ONE * UiStyle.PAD))
+	_panel_variation(theme, &"DialogPanel", panel_box(DIALOG_PADDING))
+	_panel_variation(theme, &"ChipPanel", chip_box(CHIP_PADDING))
+	var inset: StyleBoxFlat = flat(UiStyle.SURFACE_ALT, UiStyle.INSET_RADIUS)
+	set_padding(inset, INSET_PADDING)
+	_panel_variation(theme, &"InsetPanel", inset)
+
+
+static func _panel_variation(theme: Theme, variation: StringName, box: StyleBox) -> void:
+	theme.set_type_variation(variation, &"PanelContainer")
+	theme.set_stylebox(&"panel", variation, box)
+
+
+## The box of a card, sheet or dialog with [param padding] points inside.
+static func panel_box(padding: Vector2) -> StyleBoxFlat:
+	var box: StyleBoxFlat = outlined(UiStyle.SURFACE, UiStyle.PANEL_RADIUS, UiStyle.PANEL_SHADOW)
+	set_padding(box, padding)
+	return box
+
+
+## The box of a small floating chip (HUD, toasts, next goal).
+static func chip_box(padding: Vector2) -> StyleBoxFlat:
+	var box: StyleBoxFlat = outlined(UiStyle.SURFACE, UiStyle.BUTTON_RADIUS, UiStyle.SHADOW)
+	set_padding(box, padding)
+	return box
+
+
+# --- Bars, sliders, switches, text fields ---------------------------------------------
+
+static func _add_bars(theme: Theme) -> void:
+	theme.set_stylebox(&"background", &"ProgressBar", bar_box(UiStyle.TRACK))
+	theme.set_stylebox(&"fill", &"ProgressBar", bar_box(UiStyle.POSITIVE))
+	theme.set_color(&"font_color", &"ProgressBar", UiStyle.INK)
+
+
+## The outlined track or fill of a progress bar in [param colour].
+static func bar_box(colour: Color) -> StyleBoxFlat:
+	return outlined(colour, UiStyle.BAR / 2.0)
+
+
+static func _add_sliders(theme: Theme) -> void:
+	for entry: Array in [[&"slider", UiStyle.TRACK], [&"grabber_area", UiStyle.PRIMARY], [&"grabber_area_highlight", UiStyle.PRIMARY]]:
+		var box: StyleBoxFlat = bar_box(entry[1])
+		set_padding(box, Vector2(0.0, SLIDER_BAR / 2.0))
+		theme.set_stylebox(entry[0], &"HSlider", box)
+	var knob: Texture2D = UiIcons.from_svg("<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>"
+		+ "<circle cx='14' cy='14' r='10.5' fill='#%s' stroke='#%s' stroke-width='2'/>" % [UiStyle.SURFACE.to_html(false), UiStyle.INK.to_html(false)]
+		+ "<circle cx='14' cy='14' r='3.2' fill='#%s' stroke='#%s' stroke-width='1.6'/></svg>" % [UiStyle.PRIMARY.to_html(false), UiStyle.INK.to_html(false)])
+	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
+		theme.set_icon(icon_name, &"HSlider", knob)
+
+
+static func _add_switches(theme: Theme) -> void:
+	for type_name: StringName in [&"CheckButton", &"CheckBox"]:
+		for state: StringName in BUTTON_STATES:
+			var empty: StyleBoxEmpty = StyleBoxEmpty.new()
+			empty.content_margin_top = UiStyle.px(SWITCH_PADDING)
+			empty.content_margin_bottom = UiStyle.px(SWITCH_PADDING)
+			theme.set_stylebox(state, type_name, empty)
+		theme.set_stylebox(&"focus", type_name, _focus_ring())
+		for colour_name: StringName in FONT_STATES:
+			theme.set_color(colour_name, type_name, UiStyle.INK)
+		theme.set_color(&"font_disabled_color", type_name, UiStyle.ON_DISABLED)
+		theme.set_font(&"font", type_name, UiStyle.font(UiStyle.Cut.BODY))
+		theme.set_constant(&"icon_max_width", type_name, 0)
+		theme.set_constant(&"h_separation", type_name, UiStyle.pxi(SWITCH_GAP))
+		for on: bool in [false, true]:
+			var texture: Texture2D = UiIcons.from_svg(_switch_svg(on))
+			for suffix: String in ["", "_disabled", "_mirrored", "_disabled_mirrored"]:
+				theme.set_icon(StringName(("checked" if on else "unchecked") + suffix), type_name, texture)
+
+
+static func _switch_svg(on: bool) -> String:
+	var ink: String = "#" + UiStyle.INK.to_html(false)
+	var svg: String = "<rect x='1.5' y='3' width='43' height='22' rx='11' fill='#%s' stroke='%s' stroke-width='2'/>" % [
+		(UiStyle.PLAY if on else UiStyle.TRACK).to_html(false), ink]
+	svg += "<circle cx='%d' cy='14' r='8.2' fill='#%s' stroke='%s' stroke-width='2'/>" % [32 if on else 14, UiStyle.SURFACE.to_html(false), ink]
+	if on:
+		svg += "<path d='M28.4 14.2 L31 16.8 L35.6 11.4' fill='none' stroke='%s' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>" % ink
+	return "<svg xmlns='http://www.w3.org/2000/svg' width='46' height='28' viewBox='0 0 46 28'>%s</svg>" % svg
+
+
+static func _add_text_fields(theme: Theme) -> void:
+	for state: StringName in [&"normal", &"read_only"]:
+		var box: StyleBoxFlat = outlined(UiStyle.CELL_A if state == &"normal" else UiStyle.DISABLED, UiStyle.INSET_RADIUS)
+		set_padding(box, Vector2(UiStyle.PAD, BUTTON_PADDING.y))
+		theme.set_stylebox(state, &"LineEdit", box)
+	theme.set_stylebox(&"focus", &"LineEdit", _focus_ring())
+	theme.set_color(&"font_color", &"LineEdit", UiStyle.INK)
+	theme.set_color(&"font_placeholder_color", &"LineEdit", UiStyle.MUTED)
+	theme.set_color(&"caret_color", &"LineEdit", UiStyle.INK)
+	theme.set_color(&"selection_color", &"LineEdit", UiStyle.PRIMARY)
+	theme.set_color(&"font_selected_color", &"LineEdit", UiStyle.INK)
+	theme.set_font(&"font", &"LineEdit", UiStyle.font(UiStyle.Cut.STRONG))
+	var tooltip: StyleBoxFlat = chip_box(CHIP_PADDING)
+	theme.set_stylebox(&"panel", &"TooltipPanel", tooltip)
+	theme.set_color(&"font_color", &"TooltipLabel", UiStyle.INK)
+	theme.set_font_size(&"font_size", &"TooltipLabel", UiStyle.pxi(UiStyle.SMALL))
+
+
+static func _add_spacing(theme: Theme) -> void:
+	for container: StringName in [&"VBoxContainer", &"HBoxContainer", &"BoxContainer"]:
+		theme.set_constant(&"separation", container, UiStyle.pxi(UiStyle.GAP))
+	for container: StringName in [&"HFlowContainer", &"GridContainer"]:
+		theme.set_constant(&"h_separation", container, UiStyle.pxi(UiStyle.GAP))
+		theme.set_constant(&"v_separation", container, UiStyle.pxi(UiStyle.GAP))
+
+
+# --- Boxes --------------------------------------------------------------------------
+
+## A plain rounded box; [param radius] in points.
+static func flat(colour: Color, radius: float) -> StyleBoxFlat:
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = colour
+	box.set_corner_radius_all(UiStyle.pxi(radius))
+	box.corner_detail = CORNER_DETAIL
+	return box
+
+
+## A rounded box with the ink outline and, for [param shadow] > 0, a crisp
+## shadow that many points down and to the right (no blur).
+static func outlined(colour: Color, radius: float, shadow: float = 0.0) -> StyleBoxFlat:
+	var box: StyleBoxFlat = flat(colour, radius)
+	box.border_color = UiStyle.INK
+	box.set_border_width_all(UiStyle.pxi(UiStyle.BORDER))
+	if shadow > 0.0:
+		box.shadow_color = UiStyle.INK
+		# The smallest size that draws a shadow at all.
+		box.shadow_size = 1
+		box.shadow_offset = Vector2.ONE * UiStyle.px(shadow)
+	return box
+
+
+## Sets the content margins of [param box] to [param padding] points.
+static func set_padding(box: StyleBox, padding: Vector2) -> void:
+	box.content_margin_left = UiStyle.px(padding.x)
+	box.content_margin_right = UiStyle.px(padding.x)
+	box.content_margin_top = UiStyle.px(padding.y)
+	box.content_margin_bottom = UiStyle.px(padding.y)

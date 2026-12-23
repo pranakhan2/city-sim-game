@@ -25,7 +25,7 @@ const GROOVE_RATIO: float = 0.03
 const FRAME_COLOUR: Color = Color(0.62, 0.43, 0.24)
 
 ## Darker edge of the frame planks.
-const FRAME_EDGE_COLOUR: Color = Color(0.45, 0.3, 0.16)
+const FRAME_EDGE_COLOUR: Color = UiStyle.INK
 
 ## Frame width relative to the cell size.
 const FRAME_RATIO: float = 0.32
@@ -70,15 +70,13 @@ const GHOST_OUTLINE_COLOUR: Color = Color(1.0, 1.0, 1.0, 0.9)
 const GHOST_OUTLINE_RATIO: float = 0.05
 
 ## Score popup colours and sizes (pixels per cell-size unit are applied).
-const POPUP_COLOUR: Color = Color(1.0, 1.0, 1.0)
-const POPUP_OUTLINE_COLOUR: Color = Color(0.35, 0.2, 0.08)
+const POPUP_COLOUR: Color = UiStyle.SURFACE
 const POPUP_FONT_RATIO: float = 0.55
-const POPUP_OUTLINE_SIZE: int = 10
 ## Width of the popup text box, in cells (wide enough for "Blueprint +900").
 const POPUP_WIDTH_CELLS: float = 5.0
 
 ## Banner (combo, multi-line, round end) colours and size.
-const BANNER_COLOUR: Color = Color(1.0, 0.84, 0.3)
+const BANNER_COLOUR: Color = UiStyle.PRIMARY
 const BANNER_FONT_RATIO: float = 0.85
 
 ## Blueprint bonus popup colour.
@@ -193,7 +191,7 @@ func play_placement(result: BlocksBoard.PlaceResult, placement_score: BlocksRoun
 ## Shows a big centred message that pops in, holds and fades. Does not block.
 func show_banner(text: String) -> void:
 	var font_size: int = int(_cell_pixels * BANNER_FONT_RATIO)
-	var banner: Label = _make_outlined_label(text, font_size, BANNER_COLOUR)
+	var banner: Label = MinigameHud.outlined_label(text, font_size, BANNER_COLOUR)
 	var board_size: Vector2 = _board_pixel_size()
 	banner.size = Vector2(board_size.x, font_size * 2.0)
 	banner.position = _board_origin + Vector2(0.0, board_size.y / 2.0 - banner.size.y / 2.0)
@@ -347,7 +345,7 @@ static func _format_multiplier(percent: int) -> String:
 
 func _spawn_popup(text: String, centre: Vector2, colour: Color, delay: float) -> void:
 	var font_size: int = int(_cell_pixels * POPUP_FONT_RATIO)
-	var popup: Label = _make_outlined_label(text, font_size, colour)
+	var popup: Label = MinigameHud.outlined_label(text, font_size, colour)
 	popup.size = Vector2(_cell_pixels * POPUP_WIDTH_CELLS, font_size * 1.5)
 	# Keep the text over the board so it never spills onto the HUD or tray.
 	var board_rect: Rect2 = Rect2(_board_origin, _board_pixel_size())
@@ -372,19 +370,6 @@ func _grow_blueprint(cell: Vector2i) -> void:
 		_blueprint_growth[cell] = value
 		queue_redraw(), 0.0, 1.0, BLUEPRINT_APPEAR_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_callback(func() -> void: _blueprint_growth.erase(cell))
-
-
-func _make_outlined_label(text: String, font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", colour)
-	label.add_theme_color_override("font_outline_color", POPUP_OUTLINE_COLOUR)
-	label.add_theme_constant_override("outline_size", POPUP_OUTLINE_SIZE)
-	return label
 
 
 # --- Layout ------------------------------------------------------------------------

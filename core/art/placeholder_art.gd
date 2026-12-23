@@ -181,12 +181,6 @@ const TUNNEL_HILL_COLOUR: Color = Color(0.46, 0.68, 0.38)
 ## (north = -z, east = +x, south = +z, west = -x).
 const ROAD_SIDE_DIRECTIONS: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
 
-## Warning marker ("!") look.
-const WARNING_FONT_SIZE: int = 128
-const WARNING_OUTLINE_SIZE: int = 32
-const WARNING_PIXEL_SIZE: float = 0.02
-const WARNING_COLOUR: Color = Color(1.0, 0.8, 0.15)
-const WARNING_OUTLINE_COLOUR: Color = Color(0.45, 0.2, 0.05)
 
 ## Person body (capsule) radius and height.
 const PERSON_RADIUS: float = 0.18
@@ -231,7 +225,7 @@ const MATERIAL_ROUGHNESS: float = 0.9
 ## Rooftop play sign (sizes come from data/markers.json "sign"): data table,
 ## fallbacks, and the play triangle on the board.
 const MARKERS_TABLE: String = "markers"
-const FALLBACK_PLAY_ACCENT: Color = Color(0.09, 0.71, 0.69)
+const FALLBACK_PLAY_ACCENT: Color = UiStyle.PLAY
 const SIGN_DEFAULTS: Dictionary = {
 	"board_width_ratio": 0.7, "board_max_width": 1.8, "board_height": 0.62, "board_depth": 0.08,
 	"post_height": 0.28, "emblem_colour": "#ffffff", "trim_height": 0.07, "trim_width": 0.12,
@@ -379,24 +373,6 @@ static func get_road_mesh(connections: int, mid_crossing: bool = false) -> Mesh:
 	if not _merged_mesh_cache.has(key):
 		_merged_mesh_cache[key] = _road_parts(connections, mid_crossing).commit()
 	return _merged_mesh_cache[key]
-
-
-## A floating "!" that always faces the camera, used to flag a building
-## that is not working (e.g. not connected to a road). Origin at its base.
-static func create_warning_marker() -> Node3D:
-	var label: Label3D = Label3D.new()
-	label.name = "WarningMarker"
-	label.text = "!"
-	label.font_size = WARNING_FONT_SIZE
-	label.outline_size = WARNING_OUTLINE_SIZE
-	label.modulate = WARNING_COLOUR
-	label.outline_modulate = WARNING_OUTLINE_COLOUR
-	label.pixel_size = WARNING_PIXEL_SIZE
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return label
 
 
 ## A see-through, unlit material for placement previews ("ghosts") and cell

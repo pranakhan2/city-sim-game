@@ -101,7 +101,7 @@ static func _build(container: VBoxContainer) -> void:
 	text_box.custom_minimum_size.y = TEXT_BOX_HEIGHT
 	text_box.placeholder_text = PLACEHOLDER
 	text_box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	text_box.add_theme_font_size_override(&"font_size", DebugPanel.FONT_SIZE - 4)
+	text_box.add_theme_font_size_override(&"font_size", UiStyle.pxi(UiStyle.SMALL))
 	container.add_child(DebugPanel.make_button(EXPORT_TEXT, func() -> void:
 		var text: String = export_json()
 		text_box.text = text

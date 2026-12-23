@@ -4,7 +4,7 @@
 ## Landscape: a column on the right edge. Portrait: a sheet over the lower
 ## part of the screen. The panel swallows every tap on it (nothing reaches
 ## the game underneath); the rest of the screen stays playable. Content
-## scrolls; every control is at least 48 px tall. It keeps working while
+## scrolls; every control is a full touch target. It keeps working while
 ## the game is paused or sped up: it processes always and refreshes on
 ## real time, not game time.
 class_name DebugPanel
@@ -13,29 +13,18 @@ extends PanelContainer
 ## The close button was pressed.
 signal close_requested
 
-## Landscape: panel width (share of the screen, clamped).
+## Landscape: panel width (share of the screen, clamped, in points).
 const LANDSCAPE_WIDTH_RATIO: float = 0.42
-const LANDSCAPE_MIN_WIDTH: float = 420.0
-const LANDSCAPE_MAX_WIDTH: float = 560.0
+const LANDSCAPE_MIN_WIDTH: float = 320.0
+const LANDSCAPE_MAX_WIDTH: float = 400.0
 ## Portrait: share of the screen height the sheet covers.
 const PORTRAIT_HEIGHT_RATIO: float = 0.62
-## Gap from the screen / safe-area edge.
-const EDGE_MARGIN: float = 8.0
-
-## Smallest touch target.
-const MIN_TARGET_HEIGHT: float = 48.0
-## Text sizes (smaller than the game's, to fit more on screen).
-const FONT_SIZE: int = 18
-const TITLE_FONT_SIZE: int = 20
 ## Live values (INFO lines, toggles, sliders) are re-read this often.
 const REFRESH_MSEC: int = 250
 
-## Look.
-const BACKGROUND_COLOUR: Color = Color(0.1, 0.11, 0.16, 0.94)
-const TEXT_COLOUR: Color = Color(0.95, 0.96, 1.0)
-const CORNER_RADIUS: int = 12
-const PADDING: float = 10.0
-const ROW_GAP: int = 6
+## Tighter than the game's own panels, to fit more (points).
+const PADDING: Vector2 = Vector2(10.0, 8.0)
+const ROW_GAP: float = 5.0
 
 const TITLE_TEXT: String = "Debug"
 const CLOSE_TEXT: String = "Close"
@@ -59,9 +48,9 @@ var _rebuild_queued: bool = false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override(&"panel", _make_style())
+	add_theme_stylebox_override(&"panel", ThemeBuilder.panel_box(PADDING))
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override(&"separation", ROW_GAP)
+	column.add_theme_constant_override(&"separation", UiStyle.pxi(ROW_GAP))
 	add_child(column)
 	column.add_child(_build_header())
 	_tabs = HFlowContainer.new()
@@ -73,7 +62,7 @@ func _ready() -> void:
 	column.add_child(_scroll)
 	_content = VBoxContainer.new()
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override(&"separation", ROW_GAP)
+	_content.add_theme_constant_override(&"separation", UiStyle.pxi(ROW_GAP))
 	_scroll.add_child(_content)
 	get_viewport().size_changed.connect(_place)
 	DebugMode.registry.changed.connect(_queue_rebuild)
@@ -117,21 +106,20 @@ func _place() -> void:
 	var insets: Dictionary = SafeArea.get_insets(get_viewport())
 	var safe: Rect2 = Rect2(Vector2(float(insets["left"]), float(insets["top"])),
 		screen - Vector2(float(insets["left"]) + float(insets["right"]), float(insets["top"]) + float(insets["bottom"])))
-	safe = safe.grow(-EDGE_MARGIN)
+	safe = safe.grow(-UiStyle.px(UiStyle.GAP))
 	if screen.y > screen.x:
 		var height: float = safe.size.y * PORTRAIT_HEIGHT_RATIO
 		position = Vector2(safe.position.x, safe.end.y - height)
 		size = Vector2(safe.size.x, height)
 	else:
-		var width: float = clampf(screen.x * LANDSCAPE_WIDTH_RATIO, LANDSCAPE_MIN_WIDTH, LANDSCAPE_MAX_WIDTH)
+		var width: float = clampf(screen.x * LANDSCAPE_WIDTH_RATIO, UiStyle.px(LANDSCAPE_MIN_WIDTH), UiStyle.px(LANDSCAPE_MAX_WIDTH))
 		position = Vector2(safe.end.x - width, safe.position.y)
 		size = Vector2(width, safe.size.y)
 
 
 func _build_header() -> HBoxContainer:
 	var header: HBoxContainer = HBoxContainer.new()
-	var title: Label = make_label(TITLE_TEXT)
-	title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
+	var title: Label = UiKit.label(UiStyle.heading(TITLE_TEXT), &"HeaderMedium")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close_button: Button = make_button(CLOSE_TEXT, close_requested.emit)
@@ -164,6 +152,7 @@ func _rebuild_tabs(sections: Array[DebugRegistry.Section]) -> void:
 	_clear(_tabs)
 	for section: DebugRegistry.Section in sections:
 		var tab: Button = make_button(section.title, show_section.bind(section.title))
+		tab.theme_type_variation = &"TabButton"
 		tab.autowrap_mode = TextServer.AUTOWRAP_OFF
 		tab.toggle_mode = true
 		tab.button_group = _tab_group
@@ -201,8 +190,7 @@ func _build_entry(entry: DebugRegistry.Entry) -> Control:
 func _build_toggle(entry: DebugRegistry.Entry) -> CheckButton:
 	var check: CheckButton = CheckButton.new()
 	check.text = entry.label
-	check.custom_minimum_size.y = MIN_TARGET_HEIGHT
-	check.add_theme_font_size_override(&"font_size", FONT_SIZE)
+	check.custom_minimum_size.y = UiStyle.touch()
 	check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	check.toggled.connect(func(pressed: bool) -> void: entry.callable.call(pressed))
 	_refreshers.append(func() -> void: check.set_pressed_no_signal(bool(entry.getter.call())))
@@ -217,7 +205,7 @@ func _build_slider(entry: DebugRegistry.Entry) -> VBoxContainer:
 	slider.min_value = entry.min_value
 	slider.max_value = entry.max_value
 	slider.step = entry.step
-	slider.custom_minimum_size.y = MIN_TARGET_HEIGHT
+	slider.custom_minimum_size.y = UiStyle.touch()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(slider)
 	var update_caption: Callable = func(value: float) -> void:
@@ -257,7 +245,7 @@ func _clear(container: Node) -> void:
 
 # --- Shared widgets (also for section builders) --------------------------------------
 
-## A 48 px button with the panel's text size calling [param on_pressed]().
+## A full-height button calling [param on_pressed]().
 ## Its text wraps, so give it the full width (a VBoxContainer row); for
 ## buttons side by side use [method make_button_row].
 static func make_button(text: String, on_pressed: Callable) -> Button:
@@ -269,20 +257,14 @@ static func make_button(text: String, on_pressed: Callable) -> Button:
 static func _styled_button(text: String) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	button.custom_minimum_size.y = MIN_TARGET_HEIGHT
-	button.add_theme_font_size_override(&"font_size", FONT_SIZE)
+	button.custom_minimum_size.y = UiStyle.touch()
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return button
 
 
-## A wrapping label in the panel's text style.
+## A wrapping line of text.
 static func make_label(text: String) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override(&"font_size", FONT_SIZE)
-	label.add_theme_color_override(&"font_color", TEXT_COLOUR)
-	return label
+	return UiKit.paragraph(text)
 
 
 ## A row of equally wide buttons: [param buttons] is an array of
@@ -302,6 +284,7 @@ static func make_button_row(buttons: Array) -> HBoxContainer:
 ## [param on_confirmed](). Touch friendly, unlike a pop-up dialog.
 static func make_confirm_button(text: String, on_confirmed: Callable) -> Button:
 	var button: Button = _styled_button(text)
+	button.theme_type_variation = &"DangerButton"
 	# The timer is the button's child, so it can never fire after the button
 	# is gone (the panel rebuilds its content on every scene change).
 	var disarm_timer: Timer = Timer.new()
@@ -324,10 +307,7 @@ static func make_confirm_button(text: String, on_confirmed: Callable) -> Button:
 
 ## A small heading inside a section.
 static func make_heading(text: String) -> Label:
-	var label: Label = make_label(text)
-	label.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	label.add_theme_color_override(&"font_color", Color(1.0, 0.8, 0.5))
-	return label
+	return UiKit.paragraph(text, &"Overline")
 
 
 ## Live text for a section builder: adds a label to [param container] (the
@@ -348,14 +328,6 @@ static func add_refresher(container: Node, refresher: Callable) -> void:
 		node = node.get_parent()
 	if node != null:
 		(node as DebugPanel)._refreshers.append(refresher)
-
-
-func _make_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = BACKGROUND_COLOUR
-	style.set_corner_radius_all(CORNER_RADIUS)
-	style.set_content_margin_all(PADDING)
-	return style
 
 
 static func _format_number(value: float) -> String:

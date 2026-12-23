@@ -20,41 +20,26 @@ const ROUND_END_PAUSE_SECONDS: float = 1.6
 ## The timer and background turn urgent with this many seconds left.
 const URGENT_SECONDS: float = 10.0
 
-## Space around the whole screen.
-const SCREEN_MARGIN: int = 16
-
-## Height of the top row; matches the pause button so they line up.
-const TOP_ROW_HEIGHT: float = 72.0
-
-## Room left at the right of the top row for the shared pause button.
-const PAUSE_BUTTON_ROOM: float = 88.0
-
-## Font sizes.
-const TIMER_FONT_SIZE: int = 44
-const HUD_FONT_SIZE: int = 30
-const POPUP_FONT_SIZE: int = 34
-const STREAK_FONT_SIZE: int = 40
-const HINT_FONT_SIZE: int = 34
-const BANNER_FONT_SIZE: int = 48
+## Sizes of the floating texts (points).
+const POPUP_FONT_SIZE: float = 28.0
+const STREAK_FONT_SIZE: float = 30.0
+const HINT_FONT_SIZE: float = 24.0
 
 ## Colours.
-const HUD_TEXT_COLOUR: Color = Color(1.0, 0.95, 0.85)
-const URGENT_TEXT_COLOUR: Color = Color(1.0, 0.42, 0.3)
-const POINTS_COLOUR: Color = Color(1.0, 0.88, 0.4)
-const STREAK_COLOUR: Color = Color(0.55, 0.9, 1.0)
-const OOPS_COLOUR: Color = Color(1.0, 0.55, 0.45)
+const HINT_COLOUR: Color = UiStyle.SURFACE
+const POINTS_COLOUR: Color = UiStyle.PRIMARY
+const STREAK_COLOUR: Color = Color("#9be7ff")
+const OOPS_COLOUR: Color = Color("#ff9d8f")
 const RUSH_COLOUR: Color = Color(1.0, 0.6, 0.75)
-const TEXT_OUTLINE_COLOUR: Color = Color(0.1, 0.06, 0.04)
-const TEXT_OUTLINE_SIZE: int = 8
 
-## Floating text: how far it rises and how long it lives.
-const POPUP_RISE: float = 70.0
+## Floating text: how far it rises (points) and how long it lives.
+const POPUP_RISE: float = 40.0
 const POPUP_SECONDS: float = 0.9
 
 ## Hint line above the belt: how long it stays and how far above the belt.
 const HINT_SECONDS: float = 2.4
 const HINT_FADE_SECONDS: float = 0.4
-const HINT_GAP_ABOVE_BELT: float = 24.0
+const HINT_GAP_ABOVE_BELT: float = 12.0
 
 ## Share of a popup's life spent fully visible before it fades.
 const POPUP_SOLID_SHARE: float = 0.5
@@ -93,10 +78,10 @@ var _last_whole_second: int = -1
 var _background: SortingBackground
 var _playfield: SortingPlayfield
 var _fx_layer: Control
+var _hud: MinigameHud
 var _timer_label: Label
 var _score_label: Label
 var _streak_label: Label
-var _star_meter: SortingStarMeter
 var _hint_label: Label
 var _hint_tween: Tween
 var _banner: PanelContainer
@@ -105,6 +90,8 @@ var _banner_label: Label
 
 func _ready() -> void:
 	_build_ui()
+	resized.connect(_fit_hud)
+	_fit_hud()
 	_rules.item_spawned.connect(_on_item_spawned)
 	_rules.item_missed.connect(_on_item_missed)
 	_rules.crate_added.connect(_on_crate_added)
@@ -136,11 +123,11 @@ func _start_game() -> void:
 	_spoiled_hint_shown = false
 	_banner.hide()
 	_background.urgency = 0.0
-	_star_meter.reset_to(0)
+	_hud.meter.setup(get_star_thresholds())
 	_playfield.reset()
 	_playfield.input_enabled = true
 	_update_hud()
-	_show_hint(START_HINT, HUD_TEXT_COLOUR)
+	_show_hint(START_HINT, HINT_COLOUR)
 
 
 func _stop_game() -> void:
@@ -173,7 +160,7 @@ func _on_sort_requested(item_id: int, target: int) -> void:
 			_playfield.show_outcome(item_id, target, outcome, func() -> void:
 				_show_popup("+%d" % points, at, POINTS_COLOUR, POPUP_FONT_SIZE)
 				if raised:
-					_show_popup(MULTIPLIER_TEXT % _rules.multiplier(), at + Vector2(0, -STREAK_FONT_SIZE), STREAK_COLOUR, STREAK_FONT_SIZE))
+					_show_popup(MULTIPLIER_TEXT % _rules.multiplier(), at + Vector2(0, -UiStyle.px(STREAK_FONT_SIZE)), STREAK_COLOUR, STREAK_FONT_SIZE))
 			if raised:
 				_pulse_control(_streak_label)
 		SortingRules.SortOutcome.WRONG:
@@ -215,14 +202,14 @@ func _on_rush_completed(order: SortingRules.RushOrder, bonus: int) -> void:
 	AudioManager.play("order_delivered")
 	_playfield.set_rush(null)
 	var at: Vector2 = _playfield_to_fx(_playfield.get_target_centre(order.kind))
-	_show_popup(RUSH_DONE_TEXT % bonus, at + Vector2(0, -STREAK_FONT_SIZE * RUSH_POPUP_LINES), RUSH_COLOUR, STREAK_FONT_SIZE)
+	_show_popup(RUSH_DONE_TEXT % bonus, at + Vector2(0, -UiStyle.px(STREAK_FONT_SIZE * RUSH_POPUP_LINES)), RUSH_COLOUR, STREAK_FONT_SIZE)
 	_update_hud()
 
 
 func _on_rush_expired(_order: SortingRules.RushOrder) -> void:
 	_playfield.set_rush(null)
 	if not _rules.is_round_over():
-		_show_hint(RUSH_MISSED_HINT, HUD_TEXT_COLOUR)
+		_show_hint(RUSH_MISSED_HINT, HINT_COLOUR)
 
 
 func _begin_round_end() -> void:
@@ -236,18 +223,18 @@ func _begin_round_end() -> void:
 # --- HUD and effects ---------------------------------------------------------
 
 func _update_hud() -> void:
-	_score_label.text = "Score %d" % _rules.score
-	_streak_label.text = "x%d  Streak %d" % [_rules.multiplier(), _rules.streak]
-	_star_meter.score = _rules.score
+	_score_label.text = Hud.format_amount(_rules.score)
+	_streak_label.text = "%d  x%d" % [_rules.streak, _rules.multiplier()]
+	_hud.meter.set_score(_rules.score)
 	_update_timer()
 
 
 func _update_timer() -> void:
 	var seconds_left: float = _rules.time_left()
 	var whole_seconds: int = ceili(seconds_left)
-	_timer_label.text = "%d:%02d" % [whole_seconds / 60, whole_seconds % 60]
+	_timer_label.text = MinigameHud.format_time(whole_seconds)
 	var urgent: bool = seconds_left <= URGENT_SECONDS
-	_timer_label.add_theme_color_override("font_color", URGENT_TEXT_COLOUR if urgent else HUD_TEXT_COLOUR)
+	MinigameHud.set_low(_timer_label, urgent)
 	_background.urgency = 1.0 - seconds_left / URGENT_SECONDS if urgent else 0.0
 	if urgent and whole_seconds != _last_whole_second and not _ending:
 		_pulse_control(_timer_label)
@@ -269,19 +256,17 @@ func _pulse_control(control: Control) -> void:
 	tween.tween_property(control, "scale", Vector2.ONE, PULSE_SECONDS * (1.0 - PULSE_GROW_SHARE))
 
 
-func _show_popup(text: String, centre: Vector2, colour: Color, font_size: int) -> void:
+func _show_popup(text: String, centre: Vector2, colour: Color, points: float) -> void:
 	if not centre.is_finite():
 		return
-	var popup: Label = _make_label(font_size, colour)
-	popup.text = text
-	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var popup: Label = MinigameHud.outlined_label(text, UiStyle.pxi(points), colour)
 	_fx_layer.add_child(popup)
 	popup.reset_size()
 	# Keep popups near the screen edges fully visible.
 	var max_position: Vector2 = (_fx_layer.size - popup.size).max(Vector2.ZERO)
 	popup.position = (centre - popup.size / 2.0).clamp(Vector2.ZERO, max_position)
 	var tween: Tween = popup.create_tween().set_parallel()
-	tween.tween_property(popup, "position:y", popup.position.y - POPUP_RISE, POPUP_SECONDS) \
+	tween.tween_property(popup, "position:y", popup.position.y - UiStyle.px(POPUP_RISE), POPUP_SECONDS) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(popup, "modulate:a", 0.0, POPUP_SECONDS * (1.0 - POPUP_SOLID_SHARE)).set_delay(POPUP_SECONDS * POPUP_SOLID_SHARE)
 	tween.chain().tween_callback(popup.queue_free)
@@ -295,7 +280,7 @@ func _show_hint(text: String, colour: Color) -> void:
 	var belt: Rect2 = _playfield.get_belt_rect()
 	var belt_top: Vector2 = _playfield_to_fx(belt.position)
 	_hint_label.position = Vector2((_fx_layer.size.x - _hint_label.size.x) / 2.0,
-		maxf(0.0, belt_top.y - HINT_GAP_ABOVE_BELT - _hint_label.size.y))
+		maxf(0.0, belt_top.y - UiStyle.px(HINT_GAP_ABOVE_BELT) - _hint_label.size.y))
 	_hint_label.modulate.a = 1.0
 	_hint_label.show()
 	if _hint_tween != null and _hint_tween.is_valid():
@@ -328,17 +313,13 @@ func _build_ui() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, SCREEN_MARGIN)
+		margin.add_theme_constant_override(side, UiStyle.pxi(UiStyle.SCREEN_MARGIN))
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(column)
 	column.add_child(_build_top_row())
-
-	_star_meter = SortingStarMeter.new()
-	_star_meter.thresholds = SortingRules.STAR_THRESHOLDS
-	column.add_child(_star_meter)
 
 	_playfield = SortingPlayfield.new()
 	_playfield.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -350,7 +331,7 @@ func _build_ui() -> void:
 	_fx_layer.z_index = FX_Z_INDEX
 	add_child(_fx_layer)
 
-	_hint_label = _make_label(HINT_FONT_SIZE, HUD_TEXT_COLOUR)
+	_hint_label = MinigameHud.outlined_label("", UiStyle.pxi(HINT_FONT_SIZE), HINT_COLOUR)
 	_hint_label.hide()
 	_fx_layer.add_child(_hint_label)
 
@@ -360,47 +341,28 @@ func _build_ui() -> void:
 	banner_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx_layer.add_child(banner_centre)
 	_banner = PanelContainer.new()
+	_banner.theme_type_variation = &"DialogPanel"
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.hide()
 	banner_centre.add_child(_banner)
-	_banner_label = Label.new()
-	_banner_label.add_theme_font_size_override("font_size", BANNER_FONT_SIZE)
-	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_label = UiKit.centred("", &"HeaderLarge")
 	_banner.add_child(_banner_label)
 
 
+## The HUD strip, ending where the shared pause button begins.
 func _build_top_row() -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.custom_minimum_size.y = TOP_ROW_HEIGHT
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	_timer_label = _make_label(TIMER_FONT_SIZE, HUD_TEXT_COLOUR)
-	_timer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_timer_label)
-
-	_score_label = _make_label(HUD_FONT_SIZE, HUD_TEXT_COLOUR)
-	_score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(_score_label)
-
-	_streak_label = _make_label(HUD_FONT_SIZE, STREAK_COLOUR)
-	_streak_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_streak_label)
-
+	var row: HBoxContainer = UiKit.row(0.0)
+	_hud = MinigameHud.new(MinigameHud.Shape.STRIP, "", get_star_thresholds())
+	_timer_label = _hud.add_counter("Time", "8:88")
+	_score_label = _hud.add_counter("Score", "88,888")
+	_streak_label = _hud.add_counter("Streak", "88  x8")
+	row.add_child(_hud)
 	var pause_room: Control = Control.new()
-	pause_room.custom_minimum_size.x = PAUSE_BUTTON_ROOM
+	pause_room.custom_minimum_size.x = MinigameHud.pause_room() - UiStyle.px(UiStyle.SCREEN_MARGIN)
 	pause_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(pause_room)
 	return row
 
 
-func _make_label(font_size: int, colour: Color) -> Label:
-	var label: Label = Label.new()
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", colour)
-	label.add_theme_constant_override("outline_size", TEXT_OUTLINE_SIZE)
-	label.add_theme_color_override("font_outline_color", TEXT_OUTLINE_COLOUR)
-	return label
+func _fit_hud() -> void:
+	_hud.fit(size.y > size.x)
